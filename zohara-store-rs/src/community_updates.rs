@@ -30,6 +30,8 @@ pub struct ImageUpdate {
     /// When the new file was published (seconds since 1970).
     pub stamp: u64,
     pub size: u64,
+    /// The file's SHA-256 as GitHub publishes it (`digest`: "sha256:…"), lower-case hex; `None` for releases made before GitHub did that.
+    pub sha256: Option<String>,
 }
 
 // ── AUR ────────────────────────────────────────────────────────────────────
@@ -183,6 +185,20 @@ pub struct Asset {
     pub url: String,
     pub stamp: u64,
     pub size: u64,
+    pub digest: Option<String>,
+}
+
+/// `sha256:<64 hex>` as 64 lower-case hex characters, or `None`.
+pub fn parse_digest(d: &str) -> Option<String> {
+    let h = d.strip_prefix("sha256:")?;
+    (h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())).then(|| h.to_ascii_lowercase())
+}
+
+/// Where a GitHub release file may finally come from after redirects: github.com itself or GitHub's own download hosts.
+pub fn download_host_ok(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !host.contains(['@', ':']) && (host == "github.com" || host.ends_with(".githubusercontent.com") || host == "githubusercontent.com")
 }
 
 /// The files of a GitHub release (`GET /repos/{owner}/{repo}/releases/latest`).
@@ -203,6 +219,7 @@ pub fn parse_release(json: &str) -> Vec<Asset> {
                         url,
                         stamp: a.get("updated_at").and_then(|d| d.as_str()).and_then(iso_to_epoch).unwrap_or(0),
                         size: a.get("size").and_then(|d| d.as_u64()).unwrap_or(0),
+                        digest: a.get("digest").and_then(|d| d.as_str()).and_then(parse_digest),
                     })
                 })
                 .collect()
@@ -244,7 +261,7 @@ pub fn check_images(dirs: &Dirs) -> (Vec<ImageUpdate>, Vec<String>) {
         match curl_json(&latest_release_url(&owner, &repo, &tag)) {
             Ok(json) => {
                 if let Some(a) = newer_asset(&parse_release(&json), &pattern, &meta) {
-                    found.push(ImageUpdate { slug: app.slug.clone(), name: app.name.clone(), asset: a.name, url: a.url, stamp: a.stamp, size: a.size });
+                    found.push(ImageUpdate { slug: app.slug.clone(), name: app.name.clone(), asset: a.name, url: a.url, stamp: a.stamp, size: a.size, sha256: a.digest });
                 }
             }
             Err(_) => errors.push(format!("Couldn't check {} for updates.", app.name)),
@@ -261,22 +278,44 @@ pub fn apply_image(u: &ImageUpdate, dirs: &Dirs, say: &dyn Fn(&str)) -> Result<(
     say(&format!("Downloading {}…", u.asset));
     let tmp_dir = appimage::private_work_dir("update")?;
     let file = tmp_dir.join(&u.asset.replace('/', "_"));
-    let ok = Command::new("curl")
-        .args(["-fL", "--max-time", "3600", "--max-filesize", "4294967296", "-A", "ZoharaStore", "-o"])
+    // https only, also for every redirect, at most 5 of them; curl prints the address it finally got the file from
+    let out = Command::new("curl")
+        .args(["-fL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5", "--max-time", "3600", "--max-filesize", "4294967296", "-A", "ZoharaStore", "-w", "%{url_effective}", "-o"])
         .arg(&file)
         .arg(&u.url)
         .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    let result = if ok {
-        say("Installing the new version…");
-        appimage::install_with(&file, dirs, Some(&u.slug), Some(u.stamp)).map(|_| ())
-    } else {
-        Err("Couldn't download it. Check your internet connection and try again.".to_string())
+        .output();
+    let result = match out {
+        Ok(o) if o.status.success() => {
+            let final_url = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if !download_host_ok(&final_url) {
+                Err("The download was sent to a server that is not GitHub's, so it was thrown away and nothing was changed.".to_string())
+            } else if let Some(want) = &u.sha256 {
+                say("Checking the file…");
+                match sha256_of(&file) {
+                    Some(got) if &got == want => {
+                        say("Installing the new version…");
+                        appimage::install_with(&file, dirs, Some(&u.slug), Some(u.stamp)).map(|_| ())
+                    }
+                    _ => Err("The downloaded file does not match the checksum GitHub published for it, so it was thrown away and nothing was changed.".to_string()),
+                }
+            } else {
+                // older releases have no published checksum: still installed (the address is GitHub's, over https), but said plainly
+                say("This release publishes no checksum, so the file could not be checked beyond its source.");
+                say("Installing the new version…");
+                appimage::install_with(&file, dirs, Some(&u.slug), Some(u.stamp)).map(|_| ())
+            }
+        }
+        _ => Err("Couldn't download it. Check your internet connection and try again.".to_string()),
     };
     let _ = std::fs::remove_dir_all(&tmp_dir);
     result
+}
+
+/// The SHA-256 of a file as lower-case hex (`sha256sum`, part of coreutils).
+fn sha256_of(path: &std::path::Path) -> Option<String> {
+    let out = Command::new("sha256sum").arg("--").arg(path).stderr(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).split_whitespace().next().map(str::to_ascii_lowercase)).flatten()
 }
 
 /// Builds the newer version of an AUR package and installs it (the same build as installing one), with its output sent to `tx`.
@@ -292,6 +331,22 @@ pub fn apply_aur(name: &str, tx: &std::sync::mpsc::Sender<String>) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn digests_and_download_hosts_are_checked() {
+        let h = "a".repeat(64);
+        assert_eq!(parse_digest(&format!("sha256:{h}")), Some(h.clone()));
+        assert_eq!(parse_digest(&format!("sha256:{}", h.to_uppercase())), Some(h));
+        assert_eq!(parse_digest("sha256:abc"), None);
+        assert_eq!(parse_digest("md5:abcdef"), None);
+        assert!(download_host_ok("https://github.com/o/r/releases/download/v1/x.AppImage"));
+        assert!(download_host_ok("https://release-assets.githubusercontent.com/github-production-release-asset/1?x=y"));
+        assert!(!download_host_ok("https://evil.example/github.com/x"));
+        assert!(!download_host_ok("https://github.com.evil.example/x"));
+        assert!(!download_host_ok("https://user@evil.example/x"));
+        assert!(!download_host_ok("http://github.com/x"));
+        assert!(!download_host_ok("https://githubusercontent.com.evil.example/x"));
+    }
 
     fn numeric(a: &str, b: &str) -> Ordering {
         let n = |s: &str| s.split(['.', '-']).filter_map(|p| p.parse::<u64>().ok()).collect::<Vec<_>>();

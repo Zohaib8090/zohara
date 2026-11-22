@@ -327,7 +327,7 @@ mod tests {
         set.aur.push(crate::community_updates::AurUpdate { name: "yay".into(), installed: "1-1".into(), available: "2-1".into() });
         let with_aur = signature(&set);
         assert_ne!(base, with_aur);
-        set.images.push(crate::community_updates::ImageUpdate { slug: "app".into(), name: "App".into(), asset: "App.AppImage".into(), url: "https://github.com/x".into(), stamp: 5, size: 1 });
+        set.images.push(crate::community_updates::ImageUpdate { slug: "app".into(), name: "App".into(), asset: "App.AppImage".into(), url: "https://github.com/x".into(), stamp: 5, size: 1, sha256: None });
         assert_ne!(with_aur, signature(&set));
         assert_eq!(set.total(), 2);
     }

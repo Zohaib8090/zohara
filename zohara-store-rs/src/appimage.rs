@@ -54,6 +54,12 @@ pub fn squashfs_offset(head: &[u8]) -> Option<u64> {
 }
 
 /// A folder-name-safe id from a file name: lower case letters and digits, joined by dashes, without the extension.
+/// A slug as `slug()` makes it: lower-case letters, digits and single hyphens, no leading hyphen. Everything that builds a path
+/// or a file name from a slug (install, update, uninstall, the list read from launcher files) checks it with this one rule.
+pub fn valid_slug(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 pub fn slug(file_name: &str) -> String {
     let stem = file_name.rsplit_once('.').map(|(s, e)| if e.eq_ignore_ascii_case("appimage") { s } else { file_name }).unwrap_or(file_name);
     let s: String = stem.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
@@ -362,7 +368,7 @@ pub fn install_with(path: &Path, dirs: &Dirs, keep_slug: Option<&str>, stamp: Op
         return Err("This isn't an AppImage the Store can install. Only the current kind (type 2) is supported.".into());
     }
     let slug = match keep_slug {
-        Some(s) if !s.is_empty() && !s.contains('/') && !s.starts_with('.') => s.to_string(),
+        Some(s) if valid_slug(s) => s.to_string(),
         _ => slug(&file_name),
     };
     std::fs::create_dir_all(&dirs.apps).map_err(|e| e.to_string())?;
@@ -371,12 +377,19 @@ pub fn install_with(path: &Path, dirs: &Dirs, keep_slug: Option<&str>, stamp: Op
     let existed = dest.exists();
     // Copy beside it and rename: replacing an app that is running works (it keeps the old file until it closes).
     let staging = dirs.apps.join(format!(".{slug}.AppImage.new"));
-    std::fs::copy(path, &staging).map_err(|e| format!("Couldn't copy the file ({e})."))?;
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    // a half-written staging file never stays behind, whichever step fails
+    let staged = (|| -> Result<(), String> {
+        std::fs::copy(path, &staging).map_err(|e| format!("Couldn't copy the file ({e})."))?;
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&staging, &dest).map_err(|e| format!("Couldn't put the file in place ({e})."))
+    })();
+    if let Err(e) = staged {
+        let _ = std::fs::remove_file(&staging);
+        return Err(e);
     }
-    std::fs::rename(&staging, &dest).map_err(|e| format!("Couldn't put the file in place ({e})."))?;
     let source_stamp = stamp.unwrap_or_else(|| std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0));
     let meta = Meta { source_name: file_name.clone(), source_stamp, update_info: read_update_info(&dest).unwrap_or_default() };
     let _ = std::fs::write(meta_path(&slug, dirs), meta_text(&meta));
@@ -421,7 +434,7 @@ pub fn install_with(path: &Path, dirs: &Dirs, keep_slug: Option<&str>, stamp: Op
 
 /// Removes an installed AppImage: the file, its icon and its launcher.
 pub fn uninstall(slug: &str, dirs: &Dirs) -> Result<(), String> {
-    if slug.is_empty() || slug.contains('/') || slug.starts_with('.') {
+    if !valid_slug(slug) {
         return Err("That is not an installed AppImage.".into());
     }
     let _ = std::fs::remove_file(dirs.apps.join(format!("{slug}.AppImage")));
@@ -442,7 +455,8 @@ pub fn list(dirs: &Dirs) -> Vec<Installed> {
         .filter_map(|e| {
             let text = std::fs::read_to_string(e.path()).ok()?;
             let slug = text.lines().find_map(|l| l.strip_prefix("X-Zohara-AppImage="))?.trim().to_string();
-            if !dirs.apps.join(format!("{slug}.AppImage")).is_file() {
+            // the slug comes from a file anyone could have edited: the same rule as everywhere else
+            if !valid_slug(&slug) || !dirs.apps.join(format!("{slug}.AppImage")).is_file() {
                 return None;
             }
             let (name, comment, icon, _) = read_entry(&text);
@@ -609,5 +623,25 @@ mod tests {
         uninstall(&got.slug, &dirs).unwrap();
         assert!(list(&dirs).is_empty() && !Path::new(&got.icon).exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod slug_rule_tests {
+    use super::*;
+
+    #[test]
+    fn one_rule_for_every_slug() {
+        assert!(valid_slug("cool-app-2"));
+        assert!(!valid_slug(""));
+        assert!(!valid_slug("../x"));
+        assert!(!valid_slug(".hidden"));
+        assert!(!valid_slug("-rf"));
+        assert!(!valid_slug("a/b"));
+        assert!(!valid_slug("Upper"));
+        assert!(!valid_slug(&"a".repeat(101)));
+        for name in ["Cool_App-1.4.2-x86_64.AppImage", "weird name (1).AppImage", "ÄÖ.AppImage", "...AppImage"] {
+            assert!(valid_slug(&slug(name)), "{name} -> {}", slug(name));
+        }
     }
 }
