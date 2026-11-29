@@ -497,7 +497,13 @@ pub fn run_job(source: &AppSource, package_name: &str, remove: bool, tx: &std::s
             if rm {
                 c.args(["uninstall", "-y", "--noninteractive", "--", package_name]);
             } else {
-                c.args(["install", "-y", "--noninteractive", "flathub", "--", package_name]);
+                match ensure_flathub() {
+                    Ok(scope) => c.args(["install", scope, "-y", "--noninteractive", "flathub", "--", package_name]),
+                    Err(e) => {
+                        let _ = tx.send(Event::Done(Err(e)));
+                        return;
+                    }
+                };
             }
             match run_streaming(c, parse_flatpak_line, || None, tx) {
                 Ok((st, _)) if st.success() => Ok(()),
@@ -566,19 +572,52 @@ fn app_from_package(repo: &str, name: &str, desc: &str) -> crate::app_info::AppI
     }
 }
 
-/// The names in `flatpak remotes --columns=name`.
-pub fn has_remote(remotes_output: &str, name: &str) -> bool {
-    remotes_output.lines().any(|l| l.trim() == name)
+/// Where Flathub is set up. Flatpak may know it **twice** (for the whole computer and for this person); a command that
+/// only says `flathub` then fails ("found in multiple installations"), so every one here also says which copy.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Flathub {
+    /// Use this copy: `--system` or `--user`.
+    Use(&'static str),
+    /// Set up, but every copy is switched off.
+    Off,
+    Missing,
 }
 
-/// Makes sure Flathub is set up. The installer adds it once, but quietly gives up when the computer is offline during
-/// the install, and then the Store would show no Flathub apps at all. Adding it for this person needs no password.
-pub fn ensure_flathub() -> Result<(), String> {
-    let Ok(o) = Command::new("flatpak").args(["remotes", "--columns=name"]).stderr(Stdio::null()).output() else {
+/// Reads `flatpak remotes --show-disabled --columns=name,options` (lines like `flathub<TAB>user,disabled`). The
+/// computer-wide copy is preferred.
+pub fn flathub_from(remotes_output: &str) -> Flathub {
+    let mut state = Flathub::Missing;
+    for line in remotes_output.lines() {
+        let mut f = line.split_whitespace();
+        if f.next() != Some("flathub") {
+            continue;
+        }
+        let options: Vec<&str> = f.next().unwrap_or("").split(',').collect();
+        let scope = if options.contains(&"system") { "--system" } else if options.contains(&"user") { "--user" } else { continue };
+        if options.contains(&"disabled") {
+            if state == Flathub::Missing {
+                state = Flathub::Off;
+            }
+        } else if scope == "--system" {
+            return Flathub::Use(scope);
+        } else {
+            state = Flathub::Use(scope);
+        }
+    }
+    state
+}
+
+/// Makes sure Flathub can be used, and says which copy. The installer adds it once, but quietly gives up when the computer
+/// is offline during the install, and then the Store would show no Flathub apps at all: it is added for this person,
+/// which needs no password. A copy somebody switched off stays off.
+pub fn ensure_flathub() -> Result<&'static str, String> {
+    let Ok(o) = Command::new("flatpak").args(["remotes", "--show-disabled", "--columns=name,options"]).stderr(Stdio::null()).output() else {
         return Err("Flatpak isn't installed, so Flathub apps aren't available.".into());
     };
-    if has_remote(&String::from_utf8_lossy(&o.stdout), "flathub") {
-        return Ok(());
+    match flathub_from(&String::from_utf8_lossy(&o.stdout)) {
+        Flathub::Use(scope) => return Ok(scope),
+        Flathub::Off => return Err("Flathub is turned off. Turn it on in Settings > Apps > App sources.".into()),
+        Flathub::Missing => {}
     }
     let added = Command::new("flatpak")
         .args(["remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"])
@@ -587,7 +626,7 @@ pub fn ensure_flathub() -> Result<(), String> {
         .map(|s| s.success())
         .unwrap_or(false);
     if added {
-        Ok(())
+        Ok("--user")
     } else {
         Err("Flathub isn't set up yet and the Store couldn't add it. Check your internet connection.".into())
     }
@@ -625,13 +664,10 @@ pub fn load_catalog() -> Catalog {
         }
     }
     let flathub_apps_before = all.len();
-    if let (Ok(()), Ok(o)) = (
-        &flathub,
-        Command::new("flatpak")
-            .args(["remote-ls", "--app", "--columns=application,name,description", "flathub"])
-            .stderr(Stdio::null())
-            .output(),
-    ) {
+    let listed = flathub.ok().and_then(|scope| {
+        Command::new("flatpak").args(["remote-ls", scope, "--app", "--columns=application,name,description", "flathub"]).stderr(Stdio::null()).output().ok()
+    });
+    if let Some(o) = listed {
         for line in String::from_utf8_lossy(&o.stdout).lines() {
             let mut f = line.split('\t');
             let (Some(id), Some(name)) = (f.next(), f.next()) else { continue };
@@ -834,10 +870,18 @@ mod tests {
 
     #[test]
     fn flathub_is_found_among_the_remotes_by_exact_name() {
-        assert!(has_remote("flathub\n", "flathub"));
-        assert!(has_remote("fedora\nflathub\n", "flathub"));
-        assert!(!has_remote("flathub-beta\n", "flathub"));
-        assert!(!has_remote("", "flathub"));
+        assert_eq!(flathub_from("flathub\tsystem\n"), Flathub::Use("--system"));
+        assert_eq!(flathub_from("fedora\tsystem\nflathub\tuser\n"), Flathub::Use("--user"));
+        assert_eq!(flathub_from("flathub-beta\tsystem\n"), Flathub::Missing);
+        assert_eq!(flathub_from(""), Flathub::Missing);
+    }
+
+    #[test]
+    fn with_flathub_set_up_twice_one_usable_copy_is_named() {
+        assert_eq!(flathub_from("flathub\tuser\nflathub\tsystem\n"), Flathub::Use("--system"));
+        assert_eq!(flathub_from("flathub\tsystem,disabled\nflathub\tuser\n"), Flathub::Use("--user"));
+        assert_eq!(flathub_from("flathub\tsystem\nflathub\tuser,disabled\n"), Flathub::Use("--system"));
+        assert_eq!(flathub_from("flathub\tsystem,disabled\nflathub\tuser,disabled\n"), Flathub::Off);
     }
 
     #[test]
@@ -856,12 +900,11 @@ mod tests {
         std::env::set_var("FLATPAK_USER_DIR", dir.join("user"));
         std::env::set_var("FLATPAK_SYSTEM_DIR", dir.join("system"));
         std::env::set_var("FLATPAK_CONFIG_DIR", dir.join("config"));
-        let before = Command::new("flatpak").args(["remotes", "--columns=name"]).output().unwrap();
-        assert!(!has_remote(&String::from_utf8_lossy(&before.stdout), "flathub"), "the test setup must start without Flathub");
-        ensure_flathub().expect("Flathub should be added");
-        let after = Command::new("flatpak").args(["remotes", "--columns=name"]).output().unwrap();
-        assert!(has_remote(&String::from_utf8_lossy(&after.stdout), "flathub"));
-        let apps = Command::new("flatpak").args(["remote-ls", "--app", "--columns=application", "flathub"]).output().unwrap();
+        let state = || flathub_from(&String::from_utf8_lossy(&Command::new("flatpak").args(["remotes", "--show-disabled", "--columns=name,options"]).output().unwrap().stdout));
+        assert_eq!(state(), Flathub::Missing, "the test setup must start without Flathub");
+        assert_eq!(ensure_flathub().expect("Flathub should be added"), "--user");
+        assert_eq!(state(), Flathub::Use("--user"));
+        let apps = Command::new("flatpak").args(["remote-ls", "--user", "--app", "--columns=application", "flathub"]).output().unwrap();
         assert!(String::from_utf8_lossy(&apps.stdout).lines().count() > 500, "Flathub should list many apps");
         // Asking again changes nothing.
         ensure_flathub().expect("second call");

@@ -138,16 +138,22 @@ pub struct FlatpakInstalled {
     pub app_id: String,
     pub name: String,
     pub origin: String,
+    /// Installed for this person only (else for the whole computer): its remote is asked in the same place.
+    pub user: bool,
 }
 
 pub fn flatpak_installed() -> Vec<FlatpakInstalled> {
-    let Ok(o) = Command::new("flatpak").args(["list", "--app", "--columns=application,name,origin"]).output() else { return Vec::new() };
-    String::from_utf8_lossy(&o.stdout)
-        .lines()
+    let Ok(o) = Command::new("flatpak").args(["list", "--app", "--columns=application,name,origin,installation"]).output() else { return Vec::new() };
+    parse_installed(&String::from_utf8_lossy(&o.stdout))
+}
+
+/// `flatpak list --app --columns=application,name,origin,installation`.
+pub fn parse_installed(text: &str) -> Vec<FlatpakInstalled> {
+    text.lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
             let id = f.first()?.trim();
-            (!id.is_empty()).then(|| FlatpakInstalled { app_id: id.into(), name: f.get(1).map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(id).into(), origin: f.get(2).map(|s| s.trim().to_string()).unwrap_or_default() })
+            (!id.is_empty()).then(|| FlatpakInstalled { app_id: id.into(), name: f.get(1).map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(id).into(), origin: f.get(2).map(|s| s.trim().to_string()).unwrap_or_default(), user: f.get(3).map(|s| s.trim()) == Some("user") })
         })
         .collect()
 }
@@ -177,7 +183,9 @@ pub fn parse_flatpak_log(text: &str) -> Vec<FlatpakCommit> {
 
 /// Earlier versions of a Flatpak app (not the newest), from its remote. Needs the network.
 pub fn flatpak_history(app: &FlatpakInstalled) -> Result<Vec<FlatpakCommit>, String> {
-    let o = Command::new("flatpak").args(["remote-info", "--log", &app.origin, &app.app_id]).output().map_err(|e| e.to_string())?;
+    // `flathub` may be set up for the computer and for this person: say which, or flatpak refuses.
+    let scope = if app.user { "--user" } else { "--system" };
+    let o = Command::new("flatpak").args(["remote-info", scope, "--log", &app.origin, &app.app_id]).output().map_err(|e| e.to_string())?;
     if !o.status.success() {
         return Err("Couldn't get the version history. Are you online?".into());
     }
@@ -350,5 +358,13 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(signature(&set), "a.A@stable,b.B@stable");
+    }
+
+    #[test]
+    fn installed_apps_say_where_they_are_installed() {
+        let a = parse_installed("a.b.C\tC\tflathub\tsystem\nd.e.F\t\tflathub\tuser\n\n");
+        assert_eq!(a.len(), 2);
+        assert!(!a[0].user && a[1].user);
+        assert_eq!(a[1].name, "d.e.F");
     }
 }

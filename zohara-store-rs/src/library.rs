@@ -248,7 +248,7 @@ mod tests {
         }
     }
     fn fp(id: &str, name: &str) -> FlatpakInstalled {
-        FlatpakInstalled { app_id: id.into(), name: name.into(), origin: "flathub".into() }
+        FlatpakInstalled { app_id: id.into(), name: name.into(), origin: "flathub".into(), user: false }
     }
 
     #[test]
