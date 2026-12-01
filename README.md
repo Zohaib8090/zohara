@@ -24,7 +24,64 @@ Zohara is an Arch-based Linux distribution that trades Linux's usual friction fo
 
 ## Screenshots
 
-Screenshots will land here once the project has a stable public release.
+Real captures from a laptop running Zohara OS 1.1. Click a picture to see it full size.
+
+<table>
+<tr>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/desktop.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/desktop.webp" alt="Desktop" width="100%"></a><br>Desktop</td>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/start-menu.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/start-menu.webp" alt="Start menu" width="100%"></a><br>Start menu</td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-home.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-home.webp" alt="Settings home" width="100%"></a><br>Settings home</td>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/store.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/store.webp" alt="Zohara Store" width="100%"></a><br>Zohara Store</td>
+</tr>
+</table>
+
+<details>
+<summary><b>More Settings pages</b></summary>
+
+<table>
+<tr>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-display.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-display.webp" alt="Display" width="100%"></a><br>Display</td>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-sound.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-sound.webp" alt="Sound" width="100%"></a><br>Sound</td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-power.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-power.webp" alt="Power and battery" width="100%"></a><br>Power and battery</td>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-keyboard.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-keyboard.webp" alt="Keyboard" width="100%"></a><br>Keyboard</td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-touchpad.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-touchpad.webp" alt="Touchpad" width="100%"></a><br>Touchpad</td>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-apps.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-apps.webp" alt="Apps" width="100%"></a><br>Apps</td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-default-apps.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-default-apps.webp" alt="Default apps" width="100%"></a><br>Default apps</td>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-gaming.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-gaming.webp" alt="Gaming" width="100%"></a><br>Gaming</td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-accessibility.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-accessibility.webp" alt="Accessibility" width="100%"></a><br>Accessibility</td>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-privacy.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-privacy.webp" alt="Privacy and security" width="100%"></a><br>Privacy and security</td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-update.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-update.webp" alt="Zohara Update" width="100%"></a><br>Zohara Update</td>
+<td width="50%" align="center"><a href="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-troubleshoot.webp"><img src="https://raw.githubusercontent.com/Zohaib8090/zohara-website/4a24b56c0d245ddb479d498c71ac81242c2ac2a6/assets/img/settings-troubleshoot.webp" alt="Troubleshoot" width="100%"></a><br>Troubleshoot</td>
+</tr>
+</table>
+
+</details>
+
+## What is here, and what is not yet
+
+| Area | Status |
+|---|---|
+| Windows-style desktop, taskbar and Start menu | Available |
+| Zohara Settings | Available; some pages do not respond yet |
+| Zohara Store and update channels | Available |
+| Offline voice typing | Available |
+| Windows games and installers by double-click | In testing |
+| Zohara Link (phone companion) | In development |
+| Signed bootloaders (Secure Boot) | Not yet |
+
+Zohara OS is still being finished. Try it in a virtual machine or on a spare computer first.
 
 ## Download
 
