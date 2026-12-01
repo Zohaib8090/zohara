@@ -85,14 +85,18 @@ Zohara OS is still being finished. Try it in a virtual machine or on a spare com
 
 ## Download
 
-The latest ISO is also hosted on [SourceForge](https://sourceforge.net/projects/zohara-os/files/latest/download), the mirror that the download button above points to.
+| | Where | Use it for |
+|---|---|---|
+| **Tested release** | [Zohara OS 1.1 ISO, build 2026.10.10](https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bm27e3oxmp04/b/zohara-os/o/zohara-os-2026.10.10-x86_64.iso) (Oracle Cloud, about 4.0 GB) | Most people. Also linked from the [website](https://zohara-website.onrender.com/). |
+| **Test builds** | [GitHub Actions: Build Zohara OS ISO](../../actions/workflows/build-iso.yml) | The newest changes, which may be broken. |
 
-ISOs are built by GitHub Actions on every change. The image (about 3.7 GB) is larger than GitHub allows for a release file (2 GB), so it isn't on the Releases page (the `v1.0.0` release there is an old August 2026 build). To get the current one:
+To get a test build, sign in to GitHub, open the latest successful run and download the `zohara-os-x86_64` artifact
+(a zip containing the ISO). Each build is kept for 30 days. The ISO is too large for a GitHub release file.
 
-1. Open [Actions → Build Zohara OS ISO](../../actions/workflows/build-iso.yml) and pick the latest successful run (you need to be signed in to GitHub).
-2. Download the `zohara-os-x86_64` artifact (a zip containing `zohara-os-<date>-x86_64.iso`). Each build is kept for 30 days.
-3. Flash the ISO to a USB drive (e.g. `dd`, balenaEtcher, Ventoy).
-4. Boot the USB. The boot menu lets you **Install Zohara** (launches Calamares) or **Try Zohara** (live session).
+The [SourceForge mirror](https://sourceforge.net/projects/zohara-os/) is updated by hand and may be behind.
+
+Flash the ISO to a USB drive (e.g. `dd`, balenaEtcher, Ventoy) and boot it. The boot menu lets you **Install Zohara**
+(launches Calamares) or **Try Zohara** (live session).
 
 Before booting on a PC:
 
