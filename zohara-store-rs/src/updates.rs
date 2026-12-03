@@ -1,8 +1,9 @@
 //! The app update engine behind the Store's Updates page.
 //!
-//! The Store updates **apps**: the ones installed from Flathub (`flatpak remote-ls --updates`), one by one, and it can
-//! take an app back to an earlier version. The operating system (the system packages, Zohara's own programs and apps
-//! installed from the Arch repositories) is updated in Zohara Settings, a separate program with its own engine.
+//! The Store updates **apps**: from Flathub (`flatpak remote-ls --updates`), from Chaotic-AUR (`pacman_updates`), from
+//! the AUR and AppImages (`community_updates`), and it can take a Flathub app back to an earlier version. The operating
+//! system (the system packages, Zohara's own programs, the apps Zohara ships) is updated in Zohara Settings, a separate
+//! program with its own engine; apps from the official Arch repositories are built for the system and update with it.
 //! The two share no code and can be used one without the other.
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,8 @@ pub struct FlatpakUpdate {
 #[derive(Debug, Default, Clone)]
 pub struct UpdateSet {
     pub flatpak: Vec<FlatpakUpdate>,
+    /// Apps from Chaotic-AUR with a newer version (see `pacman_updates`).
+    pub arch: Vec<crate::pacman_updates::ArchUpdate>,
     /// Packages built from the AUR that have a newer version there (see `community_updates`).
     pub aur: Vec<crate::community_updates::AurUpdate>,
     /// AppImages with a newer release.
@@ -35,7 +38,7 @@ pub struct UpdateSet {
 impl UpdateSet {
     /// Everything newer, of every kind.
     pub fn total(&self) -> usize {
-        self.flatpak.len() + self.aur.len() + self.images.len()
+        self.flatpak.len() + self.arch.len() + self.aur.len() + self.images.len()
     }
 }
 
@@ -73,6 +76,10 @@ pub fn check_all() -> UpdateSet {
     let mut set = UpdateSet::default();
     match check_flatpak() {
         Ok(f) => set.flatpak = f,
+        Err(e) => set.errors.push(e),
+    }
+    match crate::pacman_updates::check() {
+        Ok(a) => set.arch = a,
         Err(e) => set.errors.push(e),
     }
     match crate::community_updates::check_aur() {
@@ -250,6 +257,7 @@ pub fn paused_now() -> bool {
 /// A fingerprint of what's available, so a notification is sent once per set of updates.
 pub fn signature(set: &UpdateSet) -> String {
     let mut parts: Vec<String> = set.flatpak.iter().map(|f| format!("{}@{}", f.app_id, f.branch)).collect();
+    parts.extend(set.arch.iter().map(|a| format!("arch:{}@{}", a.name, a.available)));
     parts.extend(set.aur.iter().map(|a| format!("aur:{}@{}", a.name, a.available)));
     parts.extend(set.images.iter().map(|i| format!("image:{}@{}", i.slug, i.stamp)));
     parts.sort();
@@ -277,6 +285,9 @@ pub fn notify_pending(set: &UpdateSet) {
     let mut kinds = Vec::new();
     if !set.flatpak.is_empty() {
         kinds.push(format!("{} from Flathub", set.flatpak.len()));
+    }
+    if !set.arch.is_empty() {
+        kinds.push(format!("{} from Chaotic-AUR", set.arch.len()));
     }
     if !set.aur.is_empty() {
         kinds.push(format!("{} from the AUR", set.aur.len()));

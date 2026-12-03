@@ -24,6 +24,7 @@ struct Page {
     history: gtk4::Box,
     set: RefCell<UpdateSet>,
     sel_flatpak: RefCell<HashSet<String>>,
+    sel_arch: RefCell<HashSet<String>>,
     busy: Cell<bool>,
 }
 
@@ -159,7 +160,7 @@ pub fn build_page() -> gtk4::Widget {
     let sys_group = adw::PreferencesGroup::new();
     let sys_row = adw::ActionRow::new();
     sys_row.set_title("System updates are in Settings");
-    sys_row.set_subtitle("The system, Zohara itself and apps installed from the Arch repositories (like Firefox) are updated in Settings, under Zohara Update");
+    sys_row.set_subtitle("The system, Zohara itself, the apps it ships with and apps from the official Arch repositories (like Firefox) are updated in Settings, under Zohara Update");
     sys_row.add_prefix(&gtk4::Image::from_icon_name("emblem-system-symbolic"));
     let sys_btn = gtk4::Button::with_label("Open Zohara Update");
     sys_btn.set_valign(gtk4::Align::Center);
@@ -231,6 +232,7 @@ pub fn build_page() -> gtk4::Widget {
         history,
         set: RefCell::new(UpdateSet::default()),
         sel_flatpak: RefCell::new(HashSet::new()),
+        sel_arch: RefCell::new(HashSet::new()),
         busy: Cell::new(false),
     });
 
@@ -242,14 +244,16 @@ pub fn build_page() -> gtk4::Widget {
         let p = page.clone();
         update_all.connect_clicked(move |b| {
             let f = p.set.borrow().flatpak.iter().map(|u| u.app_id.clone()).collect();
-            install(&p, b.upcast_ref(), f);
+            let a = p.set.borrow().arch.iter().map(|u| u.name.clone()).collect();
+            install(&p, b.upcast_ref(), f, a);
         });
     }
     {
         let p = page.clone();
         update_sel.connect_clicked(move |b| {
             let f = p.sel_flatpak.borrow().iter().cloned().collect();
-            install(&p, b.upcast_ref(), f);
+            let a = p.sel_arch.borrow().iter().cloned().collect();
+            install(&p, b.upcast_ref(), f, a);
         });
     }
 
@@ -278,6 +282,7 @@ fn check(page: &Rc<Page>) {
         p.recheck.set_sensitive(true);
         // Everything starts ticked.
         *p.sel_flatpak.borrow_mut() = set.flatpak.iter().map(|u| u.app_id.clone()).collect();
+        *p.sel_arch.borrow_mut() = set.arch.iter().map(|u| u.name.clone()).collect();
         *p.set.borrow_mut() = set;
         render(&p);
     });
@@ -285,8 +290,8 @@ fn check(page: &Rc<Page>) {
 
 fn update_summary(page: &Rc<Page>) {
     let set = page.set.borrow();
-    let n_sel = page.sel_flatpak.borrow().len();
-    let total = set.flatpak.len(); // "Update all" is for Flathub apps; AUR and AppImage updates have their own buttons
+    let n_sel = page.sel_flatpak.borrow().len() + page.sel_arch.borrow().len();
+    let total = set.flatpak.len() + set.arch.len(); // "Update all" is for these; AUR and AppImage updates have their own buttons
     page.update_all.set_label(&format!("Update all ({total})"));
     page.update_all.set_sensitive(total > 0 && !page.busy.get());
     page.update_sel.set_label(&format!("Update selected ({n_sel})"));
@@ -301,7 +306,7 @@ fn render(page: &Rc<Page>) {
     let total = set.total();
     if total == 0 && set.errors.is_empty() {
         page.status_title.set_text("Your apps are up to date");
-        page.status_sub.set_text("Apps from Flathub, the AUR and AppImages are on the latest versions we can check.");
+        page.status_sub.set_text("Apps from Flathub, Chaotic-AUR, the AUR and AppImages are on the latest versions we can check.");
     } else if total == 0 {
         page.status_title.set_text("Couldn't check for app updates");
     } else {
@@ -313,7 +318,7 @@ fn render(page: &Rc<Page>) {
     }
     update_summary(page);
 
-    if !set.flatpak.is_empty() {
+    if !set.flatpak.is_empty() || !set.arch.is_empty() {
         let g = adw::PreferencesGroup::new();
         g.set_title("Apps");
         for u in &set.flatpak {
@@ -329,6 +334,26 @@ fn render(page: &Rc<Page>) {
                     p.sel_flatpak.borrow_mut().insert(id.clone());
                 } else {
                     p.sel_flatpak.borrow_mut().remove(&id);
+                }
+                update_summary(&p);
+            });
+            row.add_prefix(&check);
+            row.set_activatable_widget(Some(&check));
+            g.add(&row);
+        }
+        for u in &set.arch {
+            let (p, name) = (page.clone(), u.name.clone());
+            let row = adw::ActionRow::new();
+            row.set_title(&glib::markup_escape_text(&u.name));
+            row.set_subtitle(&glib::markup_escape_text(&format!("Chaotic-AUR · {} → {}", u.installed, u.available)));
+            let check = gtk4::CheckButton::new();
+            check.set_active(true);
+            check.set_valign(gtk4::Align::Center);
+            check.connect_toggled(move |c| {
+                if c.is_active() {
+                    p.sel_arch.borrow_mut().insert(name.clone());
+                } else {
+                    p.sel_arch.borrow_mut().remove(&name);
                 }
                 update_summary(&p);
             });
@@ -486,11 +511,16 @@ fn run_job(page: &Rc<Page>, parent: &gtk4::Widget, title: &str, work: impl FnOnc
     });
 }
 
-fn install(page: &Rc<Page>, from: &gtk4::Widget, flatpaks: Vec<String>) {
+fn install(page: &Rc<Page>, from: &gtk4::Widget, flatpaks: Vec<String>, arch: Vec<String>) {
     if page.busy.get() {
         return;
     }
-    run_job(page, from, "Updating", move |tx| updates::apply(&flatpaks, tx));
+    run_job(page, from, "Updating", move |tx| {
+        // One kind failing must not keep the other from updating.
+        let first = crate::pacman_updates::apply(&arch, tx);
+        let second = if flatpaks.is_empty() { Ok(()) } else { updates::apply(&flatpaks, tx) };
+        first.and(second)
+    });
 }
 
 // ── Going back ─────────────────────────────────────────────────────────────
