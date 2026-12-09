@@ -425,8 +425,10 @@ pub fn install_with(path: &Path, dirs: &Dirs, keep_slug: Option<&str>, stamp: Op
         // No menu entry means no way to open or remove it: do not leave a new app behind without one.
         if !existed {
             let _ = uninstall(&slug, dirs);
+            return Err(format!("Couldn't add the menu entry ({e}), so the app was not installed."));
         }
-        return Err(format!("Couldn't add the menu entry ({e}), so the app was not installed."));
+        // An update: the new file is already in place and the old menu entry still starts it. Saying "not installed" would be false.
+        eprintln!("zohara-store: the app was updated, but its menu entry could not be rewritten ({e})");
     }
     let _ = Command::new("update-desktop-database").arg(&dirs.launchers).stderr(Stdio::null()).status();
     Ok(Installed { slug, name, comment, icon })

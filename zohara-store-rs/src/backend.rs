@@ -447,6 +447,7 @@ fn aur_install(package_name: &str, tx: &std::sync::mpsc::Sender<Event>) -> Resul
     if !crate::aur::have_builder() {
         return Err("Building from the AUR needs the 'yay' program, which isn't installed. Install 'yay' from the Store first.".into());
     }
+    crate::aur::check_unchanged(package_name)?;
     let cmd = crate::aur::install_command(package_name).ok_or_else(|| "That is not a valid package name.".to_string())?;
     let text = |l: &str| {
         let t = l.trim().trim_start_matches("==>").trim_start_matches("->").trim_start_matches(':').trim();

@@ -192,7 +192,10 @@ pub fn parse_flatpak_log(text: &str) -> Vec<FlatpakCommit> {
 pub fn flatpak_history(app: &FlatpakInstalled) -> Result<Vec<FlatpakCommit>, String> {
     // `flathub` may be set up for the computer and for this person: say which, or flatpak refuses.
     let scope = if app.user { "--user" } else { "--system" };
-    let o = Command::new("flatpak").args(["remote-info", scope, "--log", &app.origin, &app.app_id]).output().map_err(|e| e.to_string())?;
+    if !safe_name(&app.origin) || !safe_name(&app.app_id) {
+        return Err("That app's name looked wrong, so nothing was asked of Flathub.".into());
+    }
+    let o = Command::new("flatpak").args(["remote-info", scope, "--log", "--", &app.origin, &app.app_id]).output().map_err(|e| e.to_string())?;
     if !o.status.success() {
         return Err("Couldn't get the version history. Are you online?".into());
     }
@@ -221,17 +224,20 @@ struct StoreState {
     last_notified: String,
 }
 
-fn state_path() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into())).join(".config"));
-    base.join("zohara").join("store-state.json")
+/// Where the state is kept, or `None` when neither `XDG_CONFIG_HOME` nor `HOME` is set: nothing is saved then (a shared
+/// folder such as /tmp is not a safe place to write).
+fn state_path() -> Option<PathBuf> {
+    let set = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let base = set("XDG_CONFIG_HOME").or_else(|| set("HOME").map(|h| h.join(".config")))?;
+    Some(base.join("zohara").join("store-state.json"))
 }
 
 fn load_state() -> StoreState {
-    std::fs::read_to_string(state_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    state_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 fn save_state(s: &StoreState) {
-    let p = state_path();
+    let Some(p) = state_path() else { return };
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);
     }

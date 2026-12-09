@@ -5,7 +5,8 @@
 //! Arch and Chaotic-AUR repositories already carry are left out here: they are prebuilt and install through pacman.
 
 use crate::app_info::{AppCategory, AppInfo, AppSource};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Mutex, OnceLock};
 use std::process::Command;
 
 /// One search hit from the AUR.
@@ -186,6 +187,48 @@ pub fn fetch_pkgbuild(name: &str) -> Result<String, String> {
     curl(&format!("https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h={name}"))
 }
 
+/// What the person read in "View script": package name -> SHA-256 of the script they were shown.
+fn viewed() -> &'static Mutex<BTreeMap<String, String>> {
+    static V: OnceLock<Mutex<BTreeMap<String, String>>> = OnceLock::new();
+    V.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+/// The SHA-256 of a script as lower-case hex (`sha256sum`, part of coreutils), or `None` if it can't be worked out.
+pub fn script_digest(text: &str) -> Option<String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new("sha256sum").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    child.stdin.take()?.write_all(text.as_bytes()).ok()?; // the pipe closes here
+    let out = child.wait_with_output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).split_whitespace().next().map(str::to_ascii_lowercase)).flatten()
+}
+
+/// Remembers which script the person was shown for `name`, so the build can refuse a different one.
+pub fn remember_viewed(name: &str, script: &str) {
+    if let (Some(d), Ok(mut m)) = (script_digest(script), viewed().lock()) {
+        m.insert(name.to_string(), d);
+    }
+}
+
+/// Pure: is the script about to be built the one that was read?
+fn same_script(read: &str, current: Option<&str>) -> Result<(), String> {
+    match current {
+        Some(d) if d == read => Ok(()),
+        Some(_) => Err("The build script changed after you read it, so nothing was built. Open \u{201c}View script\u{201d} again to read the new one.".into()),
+        None => Err("Couldn't check that the build script is the one you read, so nothing was built.".into()),
+    }
+}
+
+/// If the person read the script of `name`, makes sure it is still the same one (used once). A package whose script was
+/// not opened has nothing to compare: the warning was accepted as it stands. The build itself fetches the script again a
+/// moment later, so this closes the gap of minutes, not of seconds.
+pub fn check_unchanged(name: &str) -> Result<(), String> {
+    let read = viewed().lock().ok().and_then(|mut m| m.remove(name));
+    let Some(read) = read else { return Ok(()) };
+    let current = fetch_pkgbuild(name).map_err(|e| format!("Couldn't re-check the build script ({e}), so nothing was built."))?;
+    same_script(&read, script_digest(&current).as_deref())
+}
+
 /// Whether `yay`, which builds AUR packages, is installed.
 pub fn have_builder() -> bool {
     std::env::var("PATH").unwrap_or_default().split(':').any(|d| std::path::Path::new(d).join("yay").is_file())
@@ -221,6 +264,20 @@ fn plain_install_command(name: &str) -> Option<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_script_is_refused_and_the_same_one_is_not() {
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(script_digest("abc").as_deref(), Some(abc));
+        assert!(same_script(abc, Some(abc)).is_ok());
+        assert!(same_script(abc, Some(&"0".repeat(64))).unwrap_err().contains("changed after you read it"));
+        assert!(same_script(abc, None).is_err(), "an unchecked script is not built");
+    }
+
+    #[test]
+    fn a_script_that_was_not_opened_has_nothing_to_compare() {
+        assert!(check_unchanged("package-never-opened").is_ok());
+    }
 
     const SAMPLE: &str = r#"{"version":5,"type":"search","resultcount":4,"results":[
       {"Name":"popular-bin","Description":"A popular app","Version":"1.0-1","NumVotes":300,"Popularity":12.5,"Maintainer":"alice","OutOfDate":null},

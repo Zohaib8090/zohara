@@ -1311,6 +1311,7 @@ fn show_script(from: &gtk4::Widget, app: &AppInfo, go: impl Fn() + 'static) {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let name = app.package_name.clone();
+    let shown_for = name.clone();
     std::thread::spawn(move || {
         let _ = tx.send(crate::aur::fetch_pkgbuild(&name));
     });
@@ -1318,6 +1319,7 @@ fn show_script(from: &gtk4::Widget, app: &AppInfo, go: impl Fn() + 'static) {
         Ok(res) => {
             match res {
                 Ok(script) => {
+                    crate::aur::remember_viewed(&shown_for, &script);
                     text.buffer().set_text(&script);
                     install.set_sensitive(true); // only after the script could be shown
                 }

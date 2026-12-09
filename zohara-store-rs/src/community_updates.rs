@@ -48,13 +48,17 @@ pub fn parse_qm(text: &str) -> Vec<(String, String)> {
 
 /// pacman's own version comparison, so epochs and `-pkgrel` are judged exactly as pacman would.
 pub fn vercmp(a: &str, b: &str) -> Ordering {
-    match Command::new("vercmp").args([a, b]).output() {
-        Ok(o) if o.status.success() => match String::from_utf8_lossy(&o.stdout).trim() {
-            "-1" => Ordering::Less,
-            "1" => Ordering::Greater,
-            _ => Ordering::Equal,
-        },
-        _ => a.cmp(b),
+    let out = Command::new("vercmp").args([a, b]).output().ok().filter(|o| o.status.success());
+    from_vercmp(out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).as_deref())
+}
+
+/// What `vercmp` said. If it could not be run, the two count as equal: nothing is offered as newer on a guess (comparing
+/// the text would call 1.9 newer than 1.10).
+fn from_vercmp(answer: Option<&str>) -> Ordering {
+    match answer {
+        Some("-1") => Ordering::Less,
+        Some("1") => Ordering::Greater,
+        _ => Ordering::Equal,
     }
 }
 
@@ -297,7 +301,8 @@ pub fn apply_image(u: &ImageUpdate, dirs: &Dirs, say: &dyn Fn(&str)) -> Result<(
                         say("Installing the new version…");
                         appimage::install_with(&file, dirs, Some(&u.slug), Some(u.stamp)).map(|_| ())
                     }
-                    _ => Err("The downloaded file does not match the checksum GitHub published for it, so it was thrown away and nothing was changed.".to_string()),
+                    Some(_) => Err("The downloaded file does not match the checksum GitHub published for it, so it was thrown away and nothing was changed.".to_string()),
+                    None => Err("The downloaded file could not be checked (the checksum program failed), so it was thrown away and nothing was changed.".to_string()),
                 }
             } else {
                 // older releases have no published checksum: still installed (the address is GitHub's, over https), but said plainly
@@ -331,6 +336,14 @@ pub fn apply_aur(name: &str, tx: &std::sync::mpsc::Sender<String>) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_vercmp_nothing_counts_as_newer() {
+        assert_eq!(from_vercmp(None), Ordering::Equal, "1.10 must not be judged older than 1.9 by their text");
+        assert_eq!(from_vercmp(Some("-1")), Ordering::Less);
+        assert_eq!(from_vercmp(Some("1")), Ordering::Greater);
+        assert_eq!(from_vercmp(Some("0")), Ordering::Equal);
+    }
 
     #[test]
     fn digests_and_download_hosts_are_checked() {

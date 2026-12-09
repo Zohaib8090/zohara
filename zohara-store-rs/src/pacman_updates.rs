@@ -98,8 +98,8 @@ pub fn check() -> Result<Vec<ArchUpdate>, String> {
         return Ok(Vec::new());
     }
     let Some(conf_text) = std::fs::read_to_string("/etc/pacman.conf").ok().as_deref().and_then(only_store_repo) else { return Ok(Vec::new()) };
-    let dir = std::env::temp_dir().join(format!("zohara-store-check-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    // a private folder nobody else can have planted first (the same helper the AppImage install uses), not a guessable one in /tmp
+    let dir = crate::appimage::private_work_dir("check")?;
     let result = (|| {
         std::fs::create_dir_all(dir.join("db")).map_err(|e| e.to_string())?;
         std::os::unix::fs::symlink("/var/lib/pacman/local", dir.join("db/local")).map_err(|e| e.to_string())?;
