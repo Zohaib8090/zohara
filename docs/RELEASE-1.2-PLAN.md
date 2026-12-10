@@ -106,7 +106,12 @@ Hardware that the VM cannot show (real HDR, dedicated GPU, Bluetooth devices, ba
 5. Website: new pictures, wording, Alpha labels, "New in 1.2" page. Pushed only on the owner's word.
 6. Release test (fresh install and update from 1.1) in the VM. Stable promotion and the ISO build only when the owner says so.
 
-## 6. Not decided yet
-- Light and dark for all pages or only the main ones.
-- Whether Store, Link, Welcome and Agent are in this round.
-- The version number and name of the release, the date of the ISO, and whether 1.2 needs a new ISO or only stable updates.
+## 6. Decisions by the owner (2026-12-10)
+- **Every screenshot in light AND dark.** The website switches between them with its own light/dark theme toggle (the page shows the light set in light mode and the dark set in dark mode). Naming: `name-light.webp` and `name-dark.webp`; `site.js` / CSS picks by theme. Alpha ones end in `-alpha`.
+- **Welcome** (the first-start app) gets screenshots too, plus Settings, Store, Link, Agent: "show everything". The old note "only Settings first" now means: Settings is done first, the rest follow in the same round.
+- Settings sidebar: no separate "Zohara" section. Zohara Update, Link and Agent are normal rows after Privacy & security (branch `sidebar-agent-update`, not published yet).
+- Zohara Agent page gets a version row with "Check for update" / "Update" that updates only the Agent package (separate from the system update).
+- Container screenshots are NOT used for the website: they showed the laptop's model name (DMI). VM only.
+
+## 7. Not decided yet
+- The version number and name of the release (the owner wrote "1.2"), the ISO date, and whether 1.2 needs a new ISO or only stable updates.
