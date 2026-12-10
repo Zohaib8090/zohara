@@ -62,13 +62,13 @@ the screenshot pass is also the check. If a feature does not show up or work in 
 - Storage cleanup for Flatpak caches.
 
 ### Alpha only today
-- Zohara AI page in Settings; weekly active-computer counter; newer Link features; Agent.
+- Zohara Agent page in Settings; weekly active-computer counter; newer Link features; Agent.
 
 ### Website changes already made
 - New look, one page per app, search-engine setup, Download-button counter, ™ marks, Agent and Desktop (In development) pages.
 
 ## 2. Candidates to remove or fix (owner to confirm each)
-- **Sidebar order.** The owner remembers "Network & internet above Bluetooth & devices". In the code (`zohara-settings/src/main.rs`, commit 3c43486) Bluetooth is still above Network. Decide: make the change, or keep.
+- Sidebar order: DONE in Settings main (Network & internet above Bluetooth & devices; a "Zohara" group with Zohara Update, Zohara Link, Zohara Agent; About and Troubleshoot at the end). The page formerly called Zohara AI is now **Zohara Agent** (shown only where the app can be had). Screenshots must show this order. (An earlier version of this doc wrongly said it was not done: it was read from an outdated local clone.)
 - Restricted mode: parked, unfinished. Keep hidden.
 - Waydroid: microphone hang and an Instagram crash are open.
 - Store finding 2 (AppImage without checksum): ask or refuse?
@@ -88,13 +88,13 @@ Use the existing rig under `~/zohara-vm` (see `scripts/vm/vm.py` and the VM note
 
 **Two sets:**
 - **Stable set:** VM on the `zohara-stable` channel, Settings and Store from stable.
-- **Alpha set:** VM on `zohara-alpha`, only for alpha-only pages (Zohara AI, newer Link features). Filenames end in `-alpha`.
+- **Alpha set:** VM on `zohara-alpha`, only for alpha-only pages (Zohara Agent, newer Link features). Filenames end in `-alpha`.
 
 **Rules:** 1920x1080 (or the same size as the existing ones), dark and light for the main pages, dark only for the rest. Same crop on every shot. Saved as `.webp` like the existing `assets/img/settings-*.webp`. Each shot is looked at before it is kept (no empty pages, no error dialogs, no private info).
 Hardware that the VM cannot show (real HDR, dedicated GPU, Bluetooth devices, battery) gets the control screenshot only, and the page text must not promise more.
 
 **Settings shot list (stable):** Home, System, Display (new controls), Sound, Power & battery (swap/hibernate), Storage, Bluetooth & devices, Mouse, Touchpad, Keyboard, Network & internet, Personalization (window buttons, cube, lock screen, themes), Apps (badges and filters), an app's details (folders), App permissions overview, Windows programs / Gaming (Windows games, per-game gear, Proton-GE), Java, Android apps, Accounts, Time & language, Accessibility, Privacy & security, Login lock, Zohara Update (download routes, pause), Troubleshoot, About, USB & storage devices.
-**Alpha set:** Zohara AI, Zohara Link (files, streaming, away from home, ZO-AI switch), counter has no screen.
+**Alpha set:** Zohara Agent, Zohara Link (files, streaming, away from home, ZO-AI switch), counter has no screen.
 **Store set:** home, search AUR with warning, script viewer, Library groups (AUR, AppImage), Updates page.
 **Other:** Welcome, Link page, installer (light side panel), Agent. Only if the owner wants them in this round.
 
