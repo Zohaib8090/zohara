@@ -1,0 +1,112 @@
+# Zohara OS 1.2: preparation plan (written 2026-12-10)
+
+Status: PLAN ONLY. Nothing here is published. 1.1 came out on 2026-10-11/12 (ISO 2026.10.10).
+Order of work, decided by the owner: **1. this doc, 2. screenshots, 3. the work** (fixes, removals, website, ISO).
+
+The list below comes from the commit logs since 2026-10-12 (zohara 57 commits, zohara-settings 109,
+zohara-packages 22, zohara-website 10) and the handoff notes. Items were not all re-checked on screen:
+the screenshot pass is also the check. If a feature does not show up or work in the VM, it moves to
+"not ready" below and the website does not claim it.
+
+## 1. What changed since 1.1
+
+### Windows programs and games
+- Double-click `.exe`, `.msi`, `.bat`, `.lnk`: Proton-GE or Wine at OS level, no Steam needed. On by default.
+- One-click setup of the 32-bit / Steam parts and Proton-GE (checksum checked, newer-version notice, notify only).
+- Per-game gear for Steam, Lutris, Heroic and "my apps" games: Proton version, graphics chip, Game Mode, MangoHud, DXVK, options, variables.
+- Safety mode: Windows programs run in a bubblewrap sandbox (empty home).
+- Log doctor explains failures and offers one-click fixes (WebView2, runtimes, PowerShell installers).
+- Installer-made programs get a menu entry; real icons from the `.exe`; right-click menu on Windows files.
+- ISO ships wine, winetricks, mono, gecko, cabextract, multilib.
+- Java for Minecraft; dedicated-GPU fixes for Chromium-based apps (Spotify, Zoom, Modrinth).
+
+### Android apps (Waydroid)
+- Android apps open from the menu in one step (launcher starts Android, waits, opens the app).
+- "Looks rooted" fix (release markers on every partition); Waydroid's own updater hidden.
+- Longer start-up wait; clear status when overlays are off.
+
+### Zohara Link (phone)
+- Send files or folders to the phone; offer copied files and pictures.
+- Game streaming group; "Away from home" through Tailscale (sign-in fixed); "Show the screen" per phone.
+- Per-phone "Use ZO-AI" switch. (Several of these are alpha only: check per item.)
+
+### Display, look and desktop
+- Display: brightness, VRR, HDR, colour options, overscan, tearing, X11 scaling; friendly screen names; use/main; extend or mirror; short resolution and refresh pickers.
+- Night light fixed for Plasma 6.7; round window buttons (switch in Personalization).
+- One background for lock screen and sign-in screen; Zohara's own boot splash.
+- Cube: side panel with all windows, parallax, correct desktop naming.
+- Back button on sub-pages; Settings window can be narrow (604 px).
+- Hardware video decoding moved to System; Apps page has source badges and filters.
+
+### Security and privacy
+- Login lock: 5 tries / 5 minutes, stricter rounds when abused.
+- App permissions overview; folder-by-folder access per Flatpak app.
+- Web apps: shared accounts, "Ask every time", Guest.
+- Mac and iPhone app checker (says in plain words if a file has a chance).
+- Apps from archives (`.tar.gz`) with menu entry and Remove.
+
+### Updates
+- Slow downloads never fail an update; extra snapshot servers and opt-in live mirror when archive.archlinux.org is down.
+- Clear message when an update fails; update pause is honoured by the Store too.
+
+### Store
+- Search the AUR (warning and script viewer); install `.flatpak` / `.flatpakref` and AppImages; open `appstream://` links.
+- Notify-only update checks for AUR and AppImages; AUR builds get a memory/CPU budget.
+- Security review fixes: build script bound to the one the user read, private work folders, AppImage updates checked against the published sha256, Flathub set up twice handled. Open: finding 2 (AppImage with no checksum).
+- New rule (2026-12-03): the Store owns all apps, Settings only the OS. Built (commit bccb47b), not click-tested.
+
+### Installer and system
+- Installer: readable side panel; "Swap (no Hibernate)" fixed; zram on by default; computer name `zohara`; number/date format follows language.
+- Zohara's own pinned Fluent and Nordzy theme packages (no Chaotic -git builds).
+- Plasma 6.8 migration prepared (X11 comes from Settings > Display > X11 support).
+- Storage cleanup for Flatpak caches.
+
+### Alpha only today
+- Zohara AI page in Settings; weekly active-computer counter; newer Link features; Agent.
+
+### Website changes already made
+- New look, one page per app, search-engine setup, Download-button counter, ™ marks, Agent and Desktop (In development) pages.
+
+## 2. Candidates to remove or fix (owner to confirm each)
+- **Sidebar order.** The owner remembers "Network & internet above Bluetooth & devices". In the code (`zohara-settings/src/main.rs`, commit 3c43486) Bluetooth is still above Network. Decide: make the change, or keep.
+- Restricted mode: parked, unfinished. Keep hidden.
+- Waydroid: microphone hang and an Instagram crash are open.
+- Store finding 2 (AppImage without checksum): ask or refuse?
+- Package date and kernel are pinned to 2026-10-13: move forward only after a VM test (NVIDIA 620.73.04 GA107 crash reports, linux-zen 7.3.7).
+- Anything the owner thinks is "a bit wrong": to be listed in the next chat and added here.
+
+## 3. Wording rule for the website
+- Stable features say "stable" or nothing. Remove "still being finished" wording.
+- Alpha features are shown with a visible **Alpha** label and the line "available on the alpha channel".
+- The new desktop (our own compositor) gets no pictures on the main pages (owner's rule); it stays under In development.
+- ™ only, never ®. No claim without a screenshot or test behind it.
+
+## 4. Screenshot plan
+
+**Where:** a fresh VM only, never the laptop, so no personal data can appear. Throwaway user (no real name, email, files, Wi-Fi names, photos). A fake name such as "Demo" and a neutral wallpaper.
+Use the existing rig under `~/zohara-vm` (see `scripts/vm/vm.py` and the VM notes); start from a clean copy or a new disk, not the owner's laptop settings.
+
+**Two sets:**
+- **Stable set:** VM on the `zohara-stable` channel, Settings and Store from stable.
+- **Alpha set:** VM on `zohara-alpha`, only for alpha-only pages (Zohara AI, newer Link features). Filenames end in `-alpha`.
+
+**Rules:** 1920x1080 (or the same size as the existing ones), dark and light for the main pages, dark only for the rest. Same crop on every shot. Saved as `.webp` like the existing `assets/img/settings-*.webp`. Each shot is looked at before it is kept (no empty pages, no error dialogs, no private info).
+Hardware that the VM cannot show (real HDR, dedicated GPU, Bluetooth devices, battery) gets the control screenshot only, and the page text must not promise more.
+
+**Settings shot list (stable):** Home, System, Display (new controls), Sound, Power & battery (swap/hibernate), Storage, Bluetooth & devices, Mouse, Touchpad, Keyboard, Network & internet, Personalization (window buttons, cube, lock screen, themes), Apps (badges and filters), an app's details (folders), App permissions overview, Windows programs / Gaming (Windows games, per-game gear, Proton-GE), Java, Android apps, Accounts, Time & language, Accessibility, Privacy & security, Login lock, Zohara Update (download routes, pause), Troubleshoot, About, USB & storage devices.
+**Alpha set:** Zohara AI, Zohara Link (files, streaming, away from home, ZO-AI switch), counter has no screen.
+**Store set:** home, search AUR with warning, script viewer, Library groups (AUR, AppImage), Updates page.
+**Other:** Welcome, Link page, installer (light side panel), Agent. Only if the owner wants them in this round.
+
+## 5. Order of work
+1. This doc, reviewed by the owner.
+2. Prepare the VM (stable build), take the stable Settings set, owner reviews the pictures in a scratch folder.
+3. Alpha VM, alpha-only pages.
+4. Fix or remove what the owner decides in section 2 (each fix tested in the VM before it counts).
+5. Website: new pictures, wording, Alpha labels, "New in 1.2" page. Pushed only on the owner's word.
+6. Release test (fresh install and update from 1.1) in the VM. Stable promotion and the ISO build only when the owner says so.
+
+## 6. Not decided yet
+- Light and dark for all pages or only the main ones.
+- Whether Store, Link, Welcome and Agent are in this round.
+- The version number and name of the release, the date of the ISO, and whether 1.2 needs a new ISO or only stable updates.
