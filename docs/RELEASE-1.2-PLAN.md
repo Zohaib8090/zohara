@@ -115,3 +115,13 @@ Hardware that the VM cannot show (real HDR, dedicated GPU, Bluetooth devices, ba
 
 ## 7. Not decided yet
 - The version number and name of the release (the owner wrote "1.2"), the ISO date, and whether 1.2 needs a new ISO or only stable updates.
+
+## 8. 1.2 gate checklist (owner, 2026-12-14)
+1. **Save the desktop work.** The per-app graphics card commits (branch `claude-display` in `~/Documents/zohara-desktop-display`, 18 commits not pushed anywhere; its only remote is the local `~/Documents/zohara-desktop` folder) go to a branch `test-second-gpu`. Open: which remote (GitHub repo) the owner wants; the public repo takes squashed exports only.
+2. **Stable screenshots:** Settings, Store and Welcome, in a fresh VM, light and dark; this also checks that 1.2 really works.
+3. **Settings and Store to stable:** click-test the 10 December builds in the VM, then promote both on the same day. Promotion only on the owner's word.
+4. **1.2 blockers:** the AppImage checksum rule (Store finding 2) and the Waydroid problems (microphone hang, Instagram crash) are fixed or marked "not ready" and left out of the 1.2 text.
+
+## 9. Findings of 2026-12-14
+- **Narrow windows.** A Haiku 5.5 test run resized Settings to 5 sizes on 6 pages in the VM: Home, Gaming, Apps, Update and Display broke (clipped cards, one-letter text columns, cut-off buttons). Fixed in `zohara-settings` (commit 77d2b3d, not published yet): Home wraps, labels wrap, My games and Update buttons wrap, Brightness slider shrinks. The same test is repeated on the fix.
+- **Slow start.** Settings runs `pacman -Si zohara-agent` (about 0.7 s here) and `id -nG` and builds the Home page before it shows a window. Plan: show the window first, fill the slow parts in afterwards; measure before and after in the VM.
