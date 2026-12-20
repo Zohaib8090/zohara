@@ -2,6 +2,10 @@
 # Starts the Zohara desktop inside proot. Termux's `zohara` command runs this
 # after starting the X server (Termux:X11) and PulseAudio.
 #
+# Plasma 6.8 dropped its X11 session, so the desktop is Plasma's Wayland
+# session running nested in Termux:X11 (KWin opens as a window on $DISPLAY).
+# If an X11 session is installed (older Plasma), it is still used.
+#
 # Settings (SCALE, QUICK, EFFECTS) come from /etc/zohara-phone.conf and can be
 # overridden in ~/.config/zohara-phone.conf.
 SCALE=2 QUICK=software EFFECTS=off
@@ -13,8 +17,20 @@ export DISPLAY="${DISPLAY:-:0}"
 export PULSE_SERVER="${PULSE_SERVER:-tcp:127.0.0.1:4713}"
 export XDG_RUNTIME_DIR="/tmp/runtime-$(id -u)"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
-export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true
-export QT_QPA_PLATFORM=xcb GDK_BACKEND=x11 ZOHARA_PROOT=1
+export XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true ZOHARA_PROOT=1
+
+if command -v startplasma-x11 >/dev/null; then
+    SESSION=x11
+    export XDG_SESSION_TYPE=x11 QT_QPA_PLATFORM=xcb GDK_BACKEND=x11
+elif command -v startplasma-wayland >/dev/null; then
+    SESSION=wayland
+    export XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland GDK_BACKEND=wayland,x11
+    # KWin has no GPU or display device here: it opens as a window on Termux:X11.
+    export KWIN_COMPOSE=Q
+else
+    echo "No Plasma session (startplasma-x11 or startplasma-wayland) is installed in this Zohara build." >&2
+    exit 1
+fi
 
 # Zohara's phone settings come first, ahead of KDE's own (nothing is overwritten):
 # a lighter desktop, and Zohara Settings in place of KDE's System Settings.
@@ -30,16 +46,15 @@ export GTK_OVERLAY_SCROLLING=1
 if [ "${ZOHARA_GPU:-}" = virgl ]; then
     # GPU acceleration through Termux's virgl server (started by `zohara gpu`).
     export GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.0 QT_QUICK_BACKEND=
-    [ "$EFFECTS" = on ] || export KWIN_COMPOSE=N
+    [ "$SESSION" = x11 ] && { [ "$EFFECTS" = on ] || export KWIN_COMPOSE=N; }
 else
     export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS="$(nproc)"
     [ "$QUICK" = software ] && export QT_QUICK_BACKEND=software
-    [ "$EFFECTS" = on ] || export KWIN_COMPOSE=N
+    [ "$SESSION" = x11 ] && { [ "$EFFECTS" = on ] || export KWIN_COMPOSE=N; }
 fi
 
-if ! command -v startplasma-x11 >/dev/null; then
-    echo "The Plasma X11 session isn't installed in this Zohara build." >&2
-    exit 1
-fi
 /usr/lib/zohara-phone/tune &
-exec dbus-run-session startplasma-x11
+if [ "$SESSION" = x11 ]; then
+    exec dbus-run-session startplasma-x11
+fi
+exec dbus-run-session startplasma-wayland
