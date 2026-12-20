@@ -6,9 +6,12 @@ name: Build Zohara for ARM phones
 #   - the phone system (Arch Linux ARM + Plasma + Zohara's apps) and the
 #     Termux installer -> release proot-latest in this repo
 #
-# Runs on GitHub's native ARM machines, only from the arm-main branches: the
-# x86 OS is built from master/main and this never touches it. Settings lives in its own repo:
-# after changing it, run this workflow by hand to ship it to phones.
+# Runs on GitHub's native ARM machines. The x86 OS is built from master/main
+# and this never touches it. Settings lives in its own repo: after changing it,
+# run this workflow by hand to ship it to phones.
+#
+# Only a run on arm-main publishes. A run on any other branch (a fix being
+# tried) builds and uploads an artifact but changes no release.
 
 on:
   push:
@@ -23,7 +26,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-arm
+  group: build-arm-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -60,7 +63,18 @@ jobs:
           name: zohara-packages-aarch64
           path: out-arm/repo/
 
+      - name: Upload phone system artifact (branch runs only)
+        if: github.ref != 'refs/heads/arm-main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zohara-rootfs-aarch64
+          path: |
+            out-arm/zohara-rootfs-aarch64.tar.xz
+            out-arm/zohara-rootfs-aarch64.tar.xz.sha256
+          retention-days: 7
+
       - name: Publish packages to zohara-packages (stable-aarch64)
+        if: github.ref == 'refs/heads/arm-main'
         env:
           GH_TOKEN: ${{ secrets.PACKAGES_DISPATCH_TOKEN }}
         run: |
@@ -71,6 +85,7 @@ jobs:
           gh release upload stable-aarch64 -R "$R" --clobber out-arm/repo/*
 
       - name: Publish phone system (proot-latest)
+        if: github.ref == 'refs/heads/arm-main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
