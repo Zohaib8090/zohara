@@ -103,7 +103,9 @@ pub fn to_app(p: &AurPackage) -> AppInfo {
 
 fn curl(url: &str) -> Result<String, String> {
     let o = Command::new("curl")
-        .args(["-sfL", "--max-time", "10", "-A", "ZoharaStore", url])
+        .args(["-sfL", "--max-time", "10", "-A", "ZoharaStore"])
+        .args(crate::community_updates::HTTPS_ONLY)
+        .arg(url)
         .output()
         .map_err(|_| "The Store could not reach the AUR (curl is missing).".to_string())?;
     if !o.status.success() {
@@ -219,14 +221,22 @@ fn same_script(read: &str, current: Option<&str>) -> Result<(), String> {
     }
 }
 
-/// If the person read the script of `name`, makes sure it is still the same one (used once). A package whose script was
+/// If the person read the script of `name`, makes sure it is still the same one. This holds for
+/// every try until the build succeeds (`forget_viewed`), so pressing the button again after a failure checks again. A package whose script was
 /// not opened has nothing to compare: the warning was accepted as it stands. The build itself fetches the script again a
 /// moment later, so this closes the gap of minutes, not of seconds.
 pub fn check_unchanged(name: &str) -> Result<(), String> {
-    let read = viewed().lock().ok().and_then(|mut m| m.remove(name));
+    let read = viewed().lock().ok().and_then(|m| m.get(name).cloned());
     let Some(read) = read else { return Ok(()) };
     let current = fetch_pkgbuild(name).map_err(|e| format!("Couldn't re-check the build script ({e}), so nothing was built."))?;
     same_script(&read, script_digest(&current).as_deref())
+}
+
+/// The package was built and installed: a later version has a new script, which has not been read yet.
+pub fn forget_viewed(name: &str) {
+    if let Ok(mut m) = viewed().lock() {
+        m.remove(name);
+    }
 }
 
 /// Whether `yay`, which builds AUR packages, is installed.
@@ -277,6 +287,14 @@ mod tests {
     #[test]
     fn a_script_that_was_not_opened_has_nothing_to_compare() {
         assert!(check_unchanged("package-never-opened").is_ok());
+    }
+
+    #[test]
+    fn a_script_stays_bound_until_its_package_is_built() {
+        remember_viewed("some-read-package", "abc");
+        assert!(viewed().lock().unwrap().contains_key("some-read-package"));
+        forget_viewed("some-read-package");
+        assert!(!viewed().lock().unwrap().contains_key("some-read-package"));
     }
 
     const SAMPLE: &str = r#"{"version":5,"type":"search","resultcount":4,"results":[

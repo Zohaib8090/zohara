@@ -12,20 +12,30 @@
 //! - a file that fails to verify stays on the old disk, and the old system
 //!   files are only deleted when every file succeeded and the user asked for it;
 //! - the old partition must not be mounted anywhere else, so this system's
-//!   own disk can't be picked by mistake.
+//!   own disk can't be picked by mistake;
+//! - this runs as root inside folders that belong to ordinary people, who can
+//!   swap a folder or a file for a symlink at any moment. So every folder
+//!   written to is held open (`Dir`) and never looked up by its path again, new
+//!   files get an unguessable name that must not exist yet, and owner, mode and
+//!   time are set on the open file. The old disk is mounted where only root can
+//!   reach it.
 
 use crate::packages;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{self, Read};
-use std::os::unix::fs::{chown, symlink, FileTypeExt, MetadataExt, PermissionsExt};
+use std::ffi::{OsStr, OsString};
+use std::io::{self, Read, Seek};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{fchown, lchown, symlink, DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
-pub const MOUNT_POINT: &str = "/mnt/zohara_old";
+/// Only root may enter this folder, so nobody can change the old files while they are read.
+const PRIVATE_DIR: &str = "/run/zohara-migrate";
+pub const MOUNT_POINT: &str = "/run/zohara-migrate/old";
 pub const LOG_FILE: &str = "/var/log/zohara-migrate.log";
 const NEW_HOME: &str = "/home";
 /// Top-level directories of the old system, removed after a fully successful move.
@@ -58,8 +68,8 @@ pub struct Report {
 
 // ── Files ──────────────────────────────────────────────────────────────────
 
-pub fn sha256_file(path: &Path) -> io::Result<String> {
-    let mut f = fs::File::open(path)?;
+fn sha256_of(f: &mut fs::File) -> io::Result<String> {
+    f.rewind()?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
@@ -69,7 +79,70 @@ pub fn sha256_file(path: &Path) -> io::Result<String> {
         }
         h.update(&buf[..n]);
     }
+    f.rewind()?;
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Opens a regular file for reading. A symlink, or a pipe put there to make this wait forever, is refused.
+fn open_regular(path: &Path) -> io::Result<fs::File> {
+    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    if f.metadata()?.is_file() {
+        Ok(f)
+    } else {
+        Err(io::Error::other("not a regular file"))
+    }
+}
+
+/// A folder held open. Everything inside is reached through the open folder, so renaming it, or putting a symlink in its
+/// place, cannot send a write anywhere else.
+struct Dir {
+    file: fs::File,
+    /// Where it was, for messages only.
+    shown: PathBuf,
+}
+
+impl Dir {
+    fn open(path: &Path, shown: PathBuf) -> io::Result<Dir> {
+        let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(path)?;
+        Ok(Dir { file, shown })
+    }
+
+    /// The path of an entry, going through the open folder instead of its name.
+    fn at(&self, name: &OsStr) -> PathBuf {
+        PathBuf::from(format!("/proc/self/fd/{}", self.file.as_raw_fd())).join(name)
+    }
+
+    /// The folder `name` inside this one. A real folder there is used as it is; anything else at that name (a symlink above
+    /// all) is left alone and the folder goes beside it under a new name.
+    fn enter(&self, name: &OsStr, mode: u32, owner: Option<(u32, u32)>) -> io::Result<Dir> {
+        let mut name = name.to_owned();
+        match fs::symlink_metadata(self.at(&name)) {
+            Ok(m) if m.is_dir() => return Dir::open(&self.at(&name), self.shown.join(&name)),
+            Ok(_) => name = self.free_name(&name),
+            Err(_) => {}
+        }
+        fs::DirBuilder::new().mode(0o700).create(self.at(&name))?;
+        let d = Dir::open(&self.at(&name), self.shown.join(&name))?;
+        if let Some((uid, gid)) = owner {
+            fchown(&d.file, Some(uid), Some(gid))?;
+        }
+        d.file.set_permissions(fs::Permissions::from_mode(mode & 0o777))?;
+        Ok(d)
+    }
+
+    fn free_name(&self, name: &OsStr) -> OsString {
+        alternative(&self.at(name)).file_name().map(OsStr::to_owned).unwrap_or_else(|| name.to_owned())
+    }
+
+    /// A new, empty file with a name nobody can have prepared; only root can open it.
+    fn new_part(&self) -> io::Result<(fs::File, OsString)> {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let name = OsString::from(format!(".zohara-part-{}-{}-{nanos}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        // create_new: fails if anything, also a symlink, is already there
+        let f = fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(self.at(&name))?;
+        Ok((f, name))
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -101,84 +174,95 @@ fn alternative(dst: &Path) -> PathBuf {
     }
 }
 
-fn set_owner(path: &Path, uid: u32, gid: u32) {
-    // Running as root, the copy would otherwise belong to root.
-    let _ = std::os::unix::fs::lchown(path, Some(uid), Some(gid));
-}
-
-/// Moves one file or symlink, keeping its owner. On any error the source is left untouched.
+/// Moves one file or symlink. On any error the source is left untouched.
 pub fn move_file(src: &Path, dst: &Path) -> Result<Outcome, String> {
     move_file_as(src, dst, None)
 }
 
 /// Like `move_file`, but the moved file belongs to `owner` (uid, gid) when
-/// given. The old system's numeric IDs mean nothing here: uid 1000 there may
-/// be a different person, or nobody, on this system.
+/// given, otherwise to whoever runs this. The old system's numeric IDs are
+/// never used: uid 1000 there may be a different person, or nobody, here.
 pub fn move_file_as(src: &Path, dst: &Path, owner: Option<(u32, u32)>) -> Result<Outcome, String> {
+    let (Some(parent), Some(name)) = (dst.parent(), dst.file_name()) else { return Err("no destination".into()) };
+    let dir = Dir::open(parent, parent.to_path_buf()).map_err(|e| format!("opening the folder: {e}"))?;
+    move_into(src, &dir, name, owner)
+}
+
+fn move_into(src: &Path, dir: &Dir, name: &OsStr, owner: Option<(u32, u32)>) -> Result<Outcome, String> {
     let meta = fs::symlink_metadata(src).map_err(|e| e.to_string())?;
-    let (uid, gid) = owner.unwrap_or((meta.uid(), meta.gid()));
     let ft = meta.file_type();
+    let mut name = name.to_owned();
+    let mut renamed = false;
 
     if ft.is_symlink() {
         let target = fs::read_link(src).map_err(|e| e.to_string())?;
-        let mut dst = dst.to_path_buf();
-        let mut renamed = false;
-        if exists(&dst) {
-            if fs::read_link(&dst).map(|t| t == target).unwrap_or(false) {
+        if exists(&dir.at(&name)) {
+            if fs::read_link(dir.at(&name)).map(|t| t == target).unwrap_or(false) {
                 fs::remove_file(src).map_err(|e| e.to_string())?;
                 return Ok(Outcome::AlreadyThere);
             }
-            dst = alternative(&dst);
+            name = dir.free_name(&name);
             renamed = true;
         }
-        symlink(&target, &dst).map_err(|e| e.to_string())?;
-        set_owner(&dst, uid, gid);
+        symlink(&target, dir.at(&name)).map_err(|e| e.to_string())?;
+        if let Some((uid, gid)) = owner {
+            let _ = lchown(dir.at(&name), Some(uid), Some(gid));
+        }
         fs::remove_file(src).map_err(|e| e.to_string())?;
-        return Ok(if renamed { Outcome::MovedRenamed(dst) } else { Outcome::Moved });
+        return Ok(if renamed { Outcome::MovedRenamed(dir.shown.join(name)) } else { Outcome::Moved });
     }
     if !ft.is_file() {
         let kind = if ft.is_socket() { "socket" } else if ft.is_fifo() { "pipe" } else { "device file" };
         return Err(format!("{kind} skipped"));
     }
 
-    let src_hash = sha256_file(src).map_err(|e| format!("reading: {e}"))?;
-    let mut dst = dst.to_path_buf();
-    let mut renamed = false;
-    if exists(&dst) {
-        if dst.is_file() && sha256_file(&dst).map(|h| h == src_hash).unwrap_or(false) {
+    let mut from = open_regular(src).map_err(|e| format!("reading: {e}"))?;
+    let src_hash = sha256_of(&mut from).map_err(|e| format!("reading: {e}"))?;
+    if exists(&dir.at(&name)) {
+        let same = open_regular(&dir.at(&name)).and_then(|mut f| sha256_of(&mut f)).map(|h| h == src_hash).unwrap_or(false);
+        if same {
             fs::remove_file(src).map_err(|e| e.to_string())?;
             return Ok(Outcome::AlreadyThere);
         }
-        dst = alternative(&dst);
+        name = dir.free_name(&name);
         renamed = true;
     }
 
-    let part = {
-        let mut n = dst.as_os_str().to_owned();
-        n.push(".zohara-part");
-        PathBuf::from(n)
-    };
+    let (mut part, part_name) = dir.new_part().map_err(|e| format!("copying: {e}"))?;
     let copied = (|| -> Result<(), String> {
-        fs::copy(src, &part).map_err(|e| format!("copying: {e}"))?;
-        let got = sha256_file(&part).map_err(|e| format!("verifying: {e}"))?;
+        io::copy(&mut from, &mut part).map_err(|e| format!("copying: {e}"))?;
+        let got = sha256_of(&mut part).map_err(|e| format!("verifying: {e}"))?;
         if got != src_hash {
             return Err("checksum mismatch".into());
         }
         if let Ok(m) = meta.modified() {
-            if let Ok(f) = fs::OpenOptions::new().write(true).open(&part) {
-                let _ = f.set_modified(m);
+            let _ = part.set_modified(m);
+        }
+        // the owner first: a file must not be readable by the wrong person for a moment
+        if let Some((uid, gid)) = owner {
+            fchown(&part, Some(uid), Some(gid)).map_err(|e| format!("setting the owner: {e}"))?;
+        }
+        // without set-user-ID and the like: those meant something on the old system only
+        part.set_permissions(fs::Permissions::from_mode(meta.mode() & 0o777)).map_err(|e| format!("setting the permissions: {e}"))?;
+        // A second name for the finished file, then the first one goes: unlike a rename, this never replaces something that
+        // appeared at the final name in the meantime.
+        for _ in 0..5 {
+            match fs::hard_link(dir.at(&part_name), dir.at(&name)) {
+                Ok(()) => return Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    name = dir.free_name(&name);
+                    renamed = true;
+                }
+                Err(e) => return Err(format!("renaming: {e}")),
             }
         }
-        let _ = chown(&part, Some(uid), Some(gid));
-        fs::rename(&part, &dst).map_err(|e| format!("renaming: {e}"))
+        Err("renaming: the name keeps being taken".into())
     })();
-    if let Err(e) = copied {
-        let _ = fs::remove_file(&part);
-        return Err(e);
-    }
+    let _ = fs::remove_file(dir.at(&part_name));
+    copied?;
     // Only now, with a verified copy in place, is the original removed.
     fs::remove_file(src).map_err(|e| format!("copied, but couldn't remove the original: {e}"))?;
-    Ok(if renamed { Outcome::MovedRenamed(dst) } else { Outcome::Moved })
+    Ok(if renamed { Outcome::MovedRenamed(dir.shown.join(name)) } else { Outcome::Moved })
 }
 
 // ── Whole-tree walk ────────────────────────────────────────────────────────
@@ -221,8 +305,8 @@ struct Ctx<'a> {
     done_bytes: u64,
     report: &'a mut Report,
     log: Vec<String>,
-    /// Who the moved files should belong to on this system (None: keep the
-    /// old system's owner IDs).
+    /// Who the moved files should belong to on this system (None: whoever
+    /// runs this).
     owner: Option<(u32, u32)>,
 }
 
@@ -241,29 +325,20 @@ fn short(rel: &str) -> String {
     }
 }
 
-/// Where a folder from the old system can safely go. An existing real folder
-/// is merged into; anything else already at that name — in particular a
-/// symlink, which as root would carry the move to wherever it points — is
-/// left alone and the folder goes beside it under a new name.
-fn safe_dir(dst_dir: &Path) -> PathBuf {
-    match fs::symlink_metadata(dst_dir) {
-        Ok(m) if m.is_dir() => dst_dir.to_path_buf(),
-        Ok(_) => alternative(dst_dir),
-        Err(_) => dst_dir.to_path_buf(),
+/// Moves everything in `src_dir` into the folder `dst_dir`, which is made if it is not there.
+fn walk(src_dir: &Path, dst_dir: &Path, rel: &Path, ctx: &mut Ctx) {
+    let mode = fs::symlink_metadata(src_dir).map(|m| m.mode()).unwrap_or(0o700);
+    let opened = match (dst_dir.parent(), dst_dir.file_name()) {
+        (Some(p), Some(n)) => Dir::open(p, p.to_path_buf()).and_then(|d| d.enter(n, mode, ctx.owner)),
+        _ => Err(io::Error::other("no destination")),
+    };
+    match opened {
+        Ok(d) => walk_into(src_dir, &d, rel, ctx),
+        Err(e) => ctx.report.failed.push(format!("{}  [couldn't open the new folder: {e}]", rel.display())),
     }
 }
 
-fn walk(src_dir: &Path, dst_dir: &Path, rel: &Path, ctx: &mut Ctx) {
-    let dst_dir = &safe_dir(dst_dir);
-    if let Ok(m) = fs::symlink_metadata(src_dir) {
-        if !exists(dst_dir) {
-            if fs::create_dir_all(dst_dir).is_ok() {
-                let _ = fs::set_permissions(dst_dir, fs::Permissions::from_mode(m.mode() & 0o7777));
-                let (uid, gid) = ctx.owner.unwrap_or((m.uid(), m.gid()));
-                set_owner(dst_dir, uid, gid);
-            }
-        }
-    }
+fn walk_into(src_dir: &Path, dst: &Dir, rel: &Path, ctx: &mut Ctx) {
     let Ok(rd) = fs::read_dir(src_dir) else {
         ctx.report.failed.push(format!("{}  [couldn't read folder]", rel.display()));
         return;
@@ -276,14 +351,16 @@ fn walk(src_dir: &Path, dst_dir: &Path, rel: &Path, ctx: &mut Ctx) {
         }
         let path = e.path();
         let rel = rel.join(e.file_name());
-        let dst = dst_dir.join(e.file_name());
         let Ok(m) = fs::symlink_metadata(&path) else { continue };
         if m.is_dir() {
-            walk(&path, &dst, &rel, ctx);
+            match dst.enter(&e.file_name(), m.mode(), ctx.owner) {
+                Ok(d) => walk_into(&path, &d, &rel, ctx),
+                Err(err) => ctx.report.failed.push(format!("{}  [couldn't make the folder: {err}]", rel.display())),
+            }
             continue;
         }
         let name = short(&rel.to_string_lossy());
-        match move_file_as(&path, &dst, ctx.owner) {
+        match move_into(&path, dst, &e.file_name(), ctx.owner) {
             Ok(Outcome::Moved) => {
                 ctx.report.files_moved += 1;
                 (ctx.emit)(Event::File { name, status: "✓ moved".into() });
@@ -371,6 +448,14 @@ fn looks_like_old_system(mp: &Path) -> bool {
     mp.join("etc").is_dir() && (mp.join("usr").is_dir() || mp.join("bin").exists())
 }
 
+/// Whether `p` really is on the old disk. An absolute link there (`/home -> /data/home`) leads into the running system.
+fn on_disk(top: &Path, p: &Path) -> bool {
+    match (fs::canonicalize(top), fs::canonicalize(p)) {
+        (Ok(t), Ok(p)) => p.starts_with(t),
+        _ => false,
+    }
+}
+
 fn non_empty_dir(p: &Path) -> bool {
     fs::read_dir(p).map(|mut r| r.next().is_some()).unwrap_or(false)
 }
@@ -385,7 +470,7 @@ pub fn locate(top: &Path) -> Option<(PathBuf, PathBuf)> {
         .find(|p| looks_like_old_system(p))?;
     let home = [root.join("home"), top.join("@home"), top.join("home")]
         .into_iter()
-        .find(|p| non_empty_dir(p))
+        .find(|p| on_disk(top, p) && non_empty_dir(p))
         .unwrap_or_else(|| root.join("home"));
     Some((root, home))
 }
@@ -419,8 +504,8 @@ pub fn parse_passwd(text: &str) -> Vec<Account> {
 /// - Otherwise it goes to the person running the migration: straight into
 ///   their home when it's the only such folder (the usual case: "john" on
 ///   Ubuntu is "zohaib" here), else into "<name> (old system)" inside it.
-/// - With nobody to give it to, it keeps its name under /home and its old
-///   owner IDs, as before.
+/// - With nobody to give it to (no owner), it is not moved: the old owner ID
+///   could be anybody here.
 pub fn plan_homes(old: &[String], accounts: &[Account], caller: Option<&Account>) -> Vec<(String, PathBuf, Option<(u32, u32)>)> {
     let old: Vec<&String> = old.iter().filter(|n| n.as_str() != "lost+found").collect();
     let unmatched = old.iter().filter(|n| !accounts.iter().any(|a| &a.name == **n)).count();
@@ -464,6 +549,16 @@ fn append_log(lines: &[String]) {
     }
 }
 
+/// Makes the folder the old disk is opened in, inside one that only root can enter.
+fn private_mount_point() -> io::Result<()> {
+    let private = Path::new(PRIVATE_DIR);
+    if !exists(private) {
+        fs::DirBuilder::new().mode(0o700).create(private)?;
+    }
+    fs::set_permissions(private, fs::Permissions::from_mode(0o700))?;
+    fs::create_dir_all(MOUNT_POINT)
+}
+
 /// Runs the whole migration. Never panics on bad disks; problems land in the report.
 pub fn run_job(dev: &str, delete_system: bool, emit: &dyn Fn(Event), cancel: &Arc<AtomicBool>) -> Report {
     let mut report = Report::default();
@@ -480,7 +575,7 @@ pub fn run_job(dev: &str, delete_system: bool, emit: &dyn Fn(Event), cancel: &Ar
     // (Ubuntu's @/@home, Fedora's root/home) can be found; see `locate`.
     let btrfs = run("lsblk", &["-no", "FSTYPE", dev]).map(|t| t.trim() == "btrfs").unwrap_or(false);
     let opts = if btrfs { "subvolid=5,nosuid,nodev,noexec" } else { "nosuid,nodev,noexec" };
-    if let Err(e) = fs::create_dir_all(mp).map_err(|e| e.to_string()).and_then(|_| run("mount", &["-o", opts, dev, MOUNT_POINT]).map(|_| ())) {
+    if let Err(e) = private_mount_point().map_err(|e| e.to_string()).and_then(|_| run("mount", &["-o", opts, dev, MOUNT_POINT]).map(|_| ())) {
         report.fatal = Some(format!("Couldn't open {dev}: {e}"));
         return report;
     }
@@ -521,6 +616,10 @@ fn job_on_mounted(
         return Err("This partition doesn't look like a Linux system (no /etc). Nothing was changed.".into());
     };
 
+    if exists(&old_home) && !on_disk(mp, &old_home) {
+        return Err("The old system keeps its personal files somewhere else (its home folder is a link that leads off this disk). Nothing was changed.".into());
+    }
+
     progress(5, "Reading the list of installed apps…");
     let status = fs::read_to_string(root.join("var/lib/dpkg/status")).unwrap_or_default();
     let (arch, unmapped) = packages::translate(&packages::parse_dpkg_status(&status));
@@ -532,6 +631,8 @@ fn job_on_mounted(
         count(&old_home, &mut t);
         progress(15, &format!("Moving {} files ({})…", t.files, human(t.bytes)));
         let accounts = fs::read_to_string("/etc/passwd").map(|t| parse_passwd(&t)).unwrap_or_default();
+        // A home may be a link the administrator made (/home/ana -> /data/ana). /home is root's, so following it here is safe.
+        let accounts: Vec<Account> = accounts.into_iter().map(|a| Account { home: fs::canonicalize(&a.home).unwrap_or(a.home), ..a }).collect();
         let who = caller(&accounts);
         let mut names: Vec<String> = fs::read_dir(&old_home)
             .map(|rd| {
@@ -545,9 +646,7 @@ fn job_on_mounted(
         let plan = plan_homes(&names, &accounts, who.as_ref());
         let mut notes = Vec::new();
         for (name, dest, owner) in &plan {
-            if owner.is_none() {
-                notes.push(format!("{name}'s files went to {} with their old owner, because no account here matches them.", dest.display()));
-            } else if dest != &Path::new(NEW_HOME).join(name) {
+            if owner.is_some() && dest != &Path::new(NEW_HOME).join(name) {
                 notes.push(format!("{name}'s files from the old system are now in {}.", dest.display()));
             }
         }
@@ -563,12 +662,18 @@ fn job_on_mounted(
             owner: None,
         };
         for (name, dest, owner) in plan {
+            if owner.is_none() {
+                ctx.report.failed.push(format!("{name}  [left on the old disk: no account here matches it. Sign in to the account that should have these files and run this again]"));
+                continue;
+            }
             ctx.owner = owner;
-            walk(&old_home.join(&name), &dest, Path::new(&name), &mut ctx);
+            let from = old_home.join(&name);
+            walk(&from, &dest, Path::new(&name), &mut ctx);
+            prune_empty(&from);
+            let _ = fs::remove_dir(&from);
         }
         log.append(&mut ctx.log);
         report.notes.extend(notes);
-        prune_empty(&old_home);
     }
     if cancel.load(Ordering::Relaxed) {
         report.notes.push("Stopped before finishing. Files already moved are safe in /home; the rest are still on the old disk.".into());
@@ -631,7 +736,7 @@ mod tests {
         assert_eq!(move_file(&src, &dst), Ok(Outcome::Moved));
         assert!(!src.exists());
         assert_eq!(fs::read_to_string(&dst).unwrap(), "hello");
-        assert!(!d.path().join("b.txt.zohara-part").exists());
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1, "no half-made file stays behind");
     }
 
     #[test]
@@ -759,7 +864,7 @@ mod tests {
         assert_eq!(p[0].1, PathBuf::from("/home/zohaib/a (old system)"));
         assert_eq!(p[1].1, PathBuf::from("/home/zohaib/b (old system)"));
 
-        // Nobody to give them to: old behaviour.
+        // Nobody to give them to: no owner, so the job leaves them where they are.
         let p = plan_homes(&["john".into()], &[], None);
         assert_eq!(p, vec![("john".into(), PathBuf::from("/home/john"), None)]);
     }
@@ -780,6 +885,84 @@ mod tests {
         walk(&old, &new, Path::new(""), &mut ctx);
         assert!(!elsewhere.join("a.txt").exists(), "nothing may land where the symlink points");
         assert_eq!(fs::read_to_string(new.join("Docs (old system)/a.txt")).unwrap(), "1");
+    }
+
+    #[test]
+    fn a_folder_swapped_for_a_link_after_it_was_opened_changes_nothing() {
+        let d = tempdir().unwrap();
+        let (src, home, elsewhere) = (d.path().join("a"), d.path().join("home"), d.path().join("elsewhere"));
+        fs::write(&src, "x").unwrap();
+        fs::create_dir(&home).unwrap();
+        fs::create_dir(&elsewhere).unwrap();
+        let open = Dir::open(&home, home.clone()).unwrap();
+        fs::rename(&home, d.path().join("moved")).unwrap();
+        symlink(&elsewhere, &home).unwrap();
+        assert_eq!(move_into(&src, &open, OsStr::new("a"), None), Ok(Outcome::Moved));
+        assert!(!elsewhere.join("a").exists());
+        assert_eq!(fs::read_to_string(d.path().join("moved/a")).unwrap(), "x");
+        assert!(Dir::open(&home, home.clone()).is_err(), "a link is not opened as a folder");
+    }
+
+    #[test]
+    fn links_planted_at_the_name_are_not_written_through() {
+        let d = tempdir().unwrap();
+        let (src, new, victim) = (d.path().join("a.txt"), d.path().join("new"), d.path().join("victim"));
+        fs::write(&src, "x").unwrap();
+        fs::write(&victim, "root's file").unwrap();
+        fs::create_dir(&new).unwrap();
+        symlink(&victim, new.join("a.txt.zohara-part")).unwrap(); // the old, guessable name
+        symlink(&victim, new.join("a.txt")).unwrap();
+        assert_eq!(move_file(&src, &new.join("a.txt")), Ok(Outcome::MovedRenamed(new.join("a (old system).txt"))));
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "root's file");
+    }
+
+    #[test]
+    fn set_user_id_does_not_come_along() {
+        let d = tempdir().unwrap();
+        let (src, dst) = (d.path().join("a"), d.path().join("b"));
+        fs::write(&src, "x").unwrap();
+        fs::set_permissions(&src, fs::Permissions::from_mode(0o6755)).unwrap();
+        move_file(&src, &dst).unwrap();
+        assert_eq!(fs::metadata(&dst).unwrap().mode() & 0o7777, 0o755);
+    }
+
+    /// Needs root: `cargo test --lib -- --ignored moved_files_belong`.
+    #[test]
+    #[ignore]
+    fn moved_files_belong_to_the_new_owner() {
+        let d = tempdir().unwrap();
+        let (old, new) = (d.path().join("old"), d.path().join("new"));
+        fs::create_dir_all(old.join("Docs")).unwrap();
+        fs::write(old.join("Docs/a"), "x").unwrap();
+        symlink("a", old.join("Docs/l")).unwrap();
+        lchown(old.join("Docs/a"), Some(1234), Some(1234)).unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut report = Report::default();
+        let emit = |_e: Event| {};
+        let mut ctx = Ctx { emit: &emit, cancel: &cancel, total_files: 2, total_bytes: 2, done_files: 0, done_bytes: 0, report: &mut report, log: vec![], owner: Some((1000, 1001)) };
+        walk(&old, &new, Path::new(""), &mut ctx);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        for p in ["", "Docs", "Docs/a", "Docs/l"] {
+            let m = fs::symlink_metadata(new.join(p)).unwrap();
+            assert_eq!((m.uid(), m.gid()), (1000, 1001), "{p}");
+        }
+    }
+
+    #[test]
+    fn a_home_that_leads_off_the_old_disk_is_not_taken() {
+        let d = tempdir().unwrap();
+        let (disk, live) = (d.path().join("disk"), d.path().join("live"));
+        fake_system(&disk);
+        fs::create_dir_all(live.join("ana")).unwrap();
+        symlink(&live, disk.join("home")).unwrap();
+        let (_, home) = locate(&disk).unwrap();
+        assert!(!on_disk(&disk, &home), "the job stops on this");
+        // A link that stays on the disk is fine (Fedora Silverblue: /home -> var/home).
+        fs::remove_file(disk.join("home")).unwrap();
+        fs::create_dir_all(disk.join("var/home/ana")).unwrap();
+        symlink("var/home", disk.join("home")).unwrap();
+        let (_, home) = locate(&disk).unwrap();
+        assert!(on_disk(&disk, &home));
     }
 
     #[test]

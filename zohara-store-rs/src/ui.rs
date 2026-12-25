@@ -609,6 +609,26 @@ fn run_with_log(
     });
 }
 
+/// Asks before an AppImage update whose release publishes no checksum. `go` runs only on "Update anyway".
+pub(crate) fn confirm_unchecked(from: &gtk4::Widget, name: &str, file: &str, go: impl Fn() + 'static) {
+    let d = adw::AlertDialog::new(
+        Some(&format!("Update {name} without a check?")),
+        Some(&format!(
+            "No checksum is available for {file}, so the Store can't tell whether the file is the one its makers published. Only go on if you trust where it comes from. If you cancel, the version you have stays."
+        )),
+    );
+    d.add_responses(&[("cancel", "Cancel"), ("go", "Update anyway")]);
+    d.set_response_appearance("go", adw::ResponseAppearance::Destructive);
+    d.set_default_response(Some("cancel"));
+    d.set_close_response("cancel");
+    d.connect_response(None, move |_, r| {
+        if r == "go" {
+            go();
+        }
+    });
+    d.present(Some(from));
+}
+
 /// Asks before installing an AppImage, then copies it in and adds it to the menu.
 fn confirm_appimage(from: gtk4::Widget, path: std::path::PathBuf, cache: Cache) {
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
@@ -617,11 +637,11 @@ fn confirm_appimage(from: gtk4::Widget, path: std::path::PathBuf, cache: Cache) 
     let d = adw::AlertDialog::new(
         Some(&format!("Install {name}?")),
         Some(&format!(
-            "{file_name} ({size}) is an AppImage: a program from the internet that runs with your account's access. Zohara has not checked it. It is copied into your own folder and added to the menu, and no administrator password is needed. Only install it if you trust where it came from."
+            "{file_name} ({size}) is an AppImage: a program from the internet that runs with your account's access. No checksum is available for it, so the Store can't tell whether the file was changed on the way to you. It is copied into your own folder and added to the menu, and no administrator password is needed. Only go on if you trust where it came from."
         )),
     );
-    d.add_responses(&[("cancel", "Cancel"), ("install", "Install")]);
-    d.set_response_appearance("install", adw::ResponseAppearance::Suggested);
+    d.add_responses(&[("cancel", "Cancel"), ("install", "Install anyway")]);
+    d.set_response_appearance("install", adw::ResponseAppearance::Destructive);
     d.set_default_response(Some("cancel"));
     d.set_close_response("cancel");
     let from2 = from.clone();

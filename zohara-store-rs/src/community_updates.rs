@@ -98,9 +98,13 @@ pub fn check_aur() -> Result<Vec<AurUpdate>, String> {
     Ok(all)
 }
 
+/// curl options for everything the Store fetches from a fixed https address: https only, also for every redirect, at most 5 of them.
+pub(crate) const HTTPS_ONLY: [&str; 6] = ["--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5"];
+
 fn curl_json(url: &str) -> Result<String, String> {
     let o = Command::new("curl")
         .args(["-sfL", "--max-time", "20", "-A", "ZoharaStore", "-H", "Accept: application/json"])
+        .args(HTTPS_ONLY)
         .arg(url)
         .output()
         .map_err(|_| "The Store could not check (curl is missing).".to_string())?;
@@ -274,8 +278,19 @@ pub fn check_images(dirs: &Dirs) -> (Vec<ImageUpdate>, Vec<String>) {
     (found, errors)
 }
 
-/// Downloads the newer file and puts it in place of the installed one.
-pub fn apply_image(u: &ImageUpdate, dirs: &Dirs, say: &dyn Fn(&str)) -> Result<(), String> {
+impl ImageUpdate {
+    /// Whether the person has to be asked first: the release publishes no checksum, so nothing can say if the file is the right one.
+    pub fn needs_question(&self) -> bool {
+        self.sha256.is_none()
+    }
+}
+
+/// Downloads the newer file and puts it in place of the installed one. `unchecked_ok` is the person's answer to "there is no
+/// checksum, go on?" (see `needs_question`): without a yes, a release without a checksum is not even downloaded.
+pub fn apply_image(u: &ImageUpdate, dirs: &Dirs, unchecked_ok: bool, say: &dyn Fn(&str)) -> Result<(), String> {
+    if u.needs_question() && !unchecked_ok {
+        return Err("This version has no published checksum and nobody agreed to go on without one, so nothing was changed.".into());
+    }
     if !u.url.starts_with("https://github.com/") {
         return Err("That download address looked wrong, so nothing was changed.".into());
     }
@@ -284,7 +299,8 @@ pub fn apply_image(u: &ImageUpdate, dirs: &Dirs, say: &dyn Fn(&str)) -> Result<(
     let file = tmp_dir.join(&u.asset.replace('/', "_"));
     // https only, also for every redirect, at most 5 of them; curl prints the address it finally got the file from
     let out = Command::new("curl")
-        .args(["-fL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5", "--max-time", "3600", "--max-filesize", "4294967296", "-A", "ZoharaStore", "-w", "%{url_effective}", "-o"])
+        .args(HTTPS_ONLY)
+        .args(["-fL", "--max-time", "3600", "--max-filesize", "4294967296", "-A", "ZoharaStore", "-w", "%{url_effective}", "-o"])
         .arg(&file)
         .arg(&u.url)
         .stderr(std::process::Stdio::null())
@@ -305,8 +321,8 @@ pub fn apply_image(u: &ImageUpdate, dirs: &Dirs, say: &dyn Fn(&str)) -> Result<(
                     None => Err("The downloaded file could not be checked (the checksum program failed), so it was thrown away and nothing was changed.".to_string()),
                 }
             } else {
-                // older releases have no published checksum: still installed (the address is GitHub's, over https), but said plainly
-                say("This release publishes no checksum, so the file could not be checked beyond its source.");
+                // the person was asked and said yes (checked above); it is still said in the log
+                say("This version has no published checksum, so the file could not be checked. Going on, as you chose.");
                 say("Installing the new version…");
                 appimage::install_with(&file, dirs, Some(&u.slug), Some(u.stamp)).map(|_| ())
             }
@@ -328,9 +344,12 @@ pub fn apply_aur(name: &str, tx: &std::sync::mpsc::Sender<String>) -> Result<(),
     if !aur::have_builder() {
         return Err("Building from the AUR needs the 'yay' program, which isn't installed.".into());
     }
+    aur::check_unchanged(name)?;
     let cmd = aur::install_command(name).ok_or_else(|| "That is not a valid package name.".to_string())?;
     let _ = tx.send(format!("Building {name} from the AUR…"));
-    crate::updates::run_logged(cmd, tx)
+    crate::updates::run_logged(cmd, tx)?;
+    aur::forget_viewed(name);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -359,6 +378,25 @@ mod tests {
         assert!(!download_host_ok("https://user@evil.example/x"));
         assert!(!download_host_ok("http://github.com/x"));
         assert!(!download_host_ok("https://githubusercontent.com.evil.example/x"));
+    }
+
+    #[test]
+    fn a_release_without_a_checksum_is_never_installed_unasked() {
+        let mut u = ImageUpdate { slug: "app".into(), name: "App".into(), asset: "App.AppImage".into(), url: "https://github.com/o/r/releases/download/v1/App.AppImage".into(), stamp: 5, size: 1, sha256: None };
+        assert!(u.needs_question());
+        let nowhere = Dirs { apps: "/nonexistent/a".into(), icons: "/nonexistent/i".into(), launchers: "/nonexistent/l".into() };
+        let said = std::cell::RefCell::new(Vec::new());
+        let e = apply_image(&u, &nowhere, false, &|l| said.borrow_mut().push(l.to_string())).unwrap_err();
+        assert!(e.contains("no published checksum"), "{e}");
+        assert!(said.borrow().is_empty(), "refused before anything is downloaded");
+        u.sha256 = Some("a".repeat(64));
+        assert!(!u.needs_question(), "a published checksum is simply checked");
+    }
+
+    #[test]
+    fn a_plain_http_address_is_refused_by_curl_itself() {
+        let o = Command::new("curl").args(["-sfL", "--max-time", "5"]).args(HTTPS_ONLY).arg("http://127.0.0.1:9/x").output().unwrap();
+        assert_eq!(o.status.code(), Some(1), "curl's code for a protocol that is not allowed");
     }
 
     fn numeric(a: &str, b: &str) -> Ordering {
@@ -546,7 +584,7 @@ mod tests {
 
         // Press Update: download and replace in place, keeping the same app.
         let say = |l: &str| println!("  {l}");
-        apply_image(&u, &dirs, &say).expect("update");
+        apply_image(&u, &dirs, true, &say).expect("update");
         let after = appimage::read_meta(&got.slug, &dirs);
         assert_eq!(after.source_stamp, u.stamp);
         assert!(appimage::is_installed(&got.slug, &dirs));

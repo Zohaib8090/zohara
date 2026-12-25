@@ -402,13 +402,21 @@ fn render(page: &Rc<Page>) {
                 if p.busy.get() {
                     return;
                 }
-                let u2 = u.clone();
-                run_job(&p, b.upcast_ref(), &format!("Updating {}", u.name), move |tx| {
-                    let say = |l: &str| {
-                        let _ = tx.send(l.to_string());
-                    };
-                    crate::community_updates::apply_image(&u2, &crate::appimage::Dirs::for_user(), &say)
-                });
+                let (p2, from, u2) = (p.clone(), b.clone().upcast::<gtk4::Widget>(), u.clone());
+                let go = move |unchecked_ok: bool| {
+                    let u3 = u2.clone();
+                    run_job(&p2, &from, &format!("Updating {}", u2.name), move |tx| {
+                        let say = |l: &str| {
+                            let _ = tx.send(l.to_string());
+                        };
+                        crate::community_updates::apply_image(&u3, &crate::appimage::Dirs::for_user(), unchecked_ok, &say)
+                    });
+                };
+                if u.needs_question() {
+                    crate::ui::confirm_unchecked(b.upcast_ref(), &u.name, &u.asset, move || go(true));
+                } else {
+                    go(false);
+                }
             });
             row.add_suffix(&btn);
             g.add(&row);

@@ -63,7 +63,10 @@ pub fn valid_slug(s: &str) -> bool {
 pub fn slug(file_name: &str) -> String {
     let stem = file_name.rsplit_once('.').map(|(s, e)| if e.eq_ignore_ascii_case("appimage") { s } else { file_name }).unwrap_or(file_name);
     let s: String = stem.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    let joined = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+    let mut joined = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+    // `valid_slug` allows 100: a longer one would install an app that the Library can neither show nor remove
+    joined.truncate(100);
+    joined.truncate(joined.trim_end_matches('-').len());
     if joined.is_empty() {
         "appimage".to_string()
     } else {
@@ -369,7 +372,9 @@ pub fn install_with(path: &Path, dirs: &Dirs, keep_slug: Option<&str>, stamp: Op
     }
     let slug = match keep_slug {
         Some(s) if valid_slug(s) => s.to_string(),
-        _ => slug(&file_name),
+        // falling back to the file's name here would add a second app, or replace a different one
+        Some(_) => return Err("The Store couldn't tell which app this file belongs to, so nothing was changed.".into()),
+        None => slug(&file_name),
     };
     std::fs::create_dir_all(&dirs.apps).map_err(|e| e.to_string())?;
     let dest = dirs.apps.join(format!("{slug}.AppImage"));
@@ -491,6 +496,18 @@ mod tests {
     }
 
     #[test]
+    fn an_update_for_an_unclear_app_is_refused_instead_of_added_beside_it() {
+        let root = std::env::temp_dir().join(format!("zohara-badslug-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("App.AppImage");
+        std::fs::write(&file, b"\x7fELF\x02\x01\x01\x00AI\x02 and the rest").unwrap();
+        let dirs = Dirs { apps: root.join("apps"), icons: root.join("icons"), launchers: root.join("launchers") };
+        assert!(install_with(&file, &dirs, Some("../other"), Some(1)).unwrap_err().contains("nothing was changed"));
+        assert!(!dirs.apps.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn only_current_appimages_are_recognised() {
         assert!(is_type2(&fake_appimage(b"")));
         assert!(!is_type2(b"\x7fELF\x02\x01\x01\x00AI\x01"), "type 1 is not supported");
@@ -512,6 +529,7 @@ mod tests {
         assert_eq!(slug("Cool_App-1.4.2-x86_64.AppImage"), "cool-app-1-4-2-x86-64");
         assert_eq!(slug("../../evil.AppImage"), "evil");
         assert_eq!(slug(".AppImage"), "appimage");
+        assert!(valid_slug(&slug(&format!("{}-{}.AppImage", "a".repeat(99), "b".repeat(80)))), "a long name must still give an app that can be removed");
         assert_eq!(guess_name("Cool_App-1.4.2-x86_64.AppImage"), "Cool App");
         assert_eq!(guess_name("kdenlive-25.08.0-x86_64.appimage"), "kdenlive");
         assert_eq!(guess_name("App-v2.0.AppImage"), "App");

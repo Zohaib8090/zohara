@@ -120,21 +120,71 @@ pub fn check() -> Result<Vec<ArchUpdate>, String> {
     result
 }
 
+/// Repositories whose packages are the system itself. They move together, on the approved day.
+const SYSTEM_REPOS: [&str; 3] = ["core", "extra", "multilib"];
+
+pub const SYSTEM_FIRST_INSTALL: &str = "Your system has updates that are not finished, and this app may need them, so nothing was changed.\nOpen Zohara Update, update the system, then try again.";
+
+/// Do the package lists on this computer hold newer system packages than the ones installed? `qu` is `pacman -Qu`, `sl` is `pacman -Sl`.
+fn system_is_behind(qu: &str, sl: &str) -> bool {
+    let mut system: HashMap<&str, bool> = HashMap::new();
+    for l in sl.lines() {
+        let mut f = l.split_whitespace();
+        if let (Some(r), Some(n)) = (f.next(), f.next()) {
+            system.entry(n).or_insert(SYSTEM_REPOS.contains(&r));
+        }
+    }
+    qu.lines().filter(|l| !l.ends_with("[ignored]")).filter_map(|l| l.split_whitespace().next()).any(|n| system.get(n) == Some(&true))
+}
+
+/// True while installing a package could mix two days: the lists are newer than the system (an update that stopped half way).
+/// Reads only what is on this computer.
+pub fn system_updates_waiting() -> bool {
+    let qu = output("pacman", &["-Qu"]);
+    !qu.trim().is_empty() && system_is_behind(&qu, &output("pacman", &["-Sl"]))
+}
+
 /// What the script says when nothing may be installed before a system update.
 const SYSTEM_FIRST: &str = "These apps need a newer system.";
 const SYSTEM_FIRST_MESSAGE: &str = "These apps need a newer system, so nothing was changed.\nOpen Zohara Update (the button on this page), update the system, then try again.";
 
 /// Runs as administrator, with the app names as arguments. Exit 5: the system has to be updated first.
+///
+/// * It goes on only if no system package has a newer version in the fetched lists: an app can need a newer library without
+///   saying which version, and pacman would not notice.
+/// * Whenever it stops without having changed the installed packages, the package lists are put back as they were. Newer
+///   lists left behind would let the next install of anything pull new packages onto the old system.
 const ROOT_SCRIPT: &str = r#"set -f
+export LC_ALL=C
+db=/var/lib/pacman
 first() { echo 'These apps need a newer system.'; exit 5; }
+work="$(mktemp -d)" || exit 1
+base="$(pacman -Q)"
+finish() {
+  code=$?
+  trap - EXIT
+  if [ "$code" != 0 ] && [ -d "$work/sync" ] && [ ! -e "$db/db.lck" ] && [ "$(pacman -Q)" = "$base" ]; then
+    set +f
+    for f in "$db/sync"/*; do [ ! -f "$f" ] || [ -e "$work/sync/${f##*/}" ] || rm -f "$f"; done
+    cp -a "$work/sync/." "$db/sync/"
+  fi
+  rm -rf "$work"
+  exit "$code"
+}
+trap finish EXIT
+trap 'exit 130' HUP INT TERM
+trap '' PIPE
 grep -q '^# zohara-approved-date:' /etc/pacman.d/mirrorlist || first
+mkdir -p "$db/sync" && cp -a "$db/sync" "$work/sync" || exit 1
 pacman -Sy --noconfirm --disable-download-timeout || exit 1
+behind="$({ pacman -Sl; echo ---; pacman -Qu; } | awk '/^---$/ { q = 1; next } !q { if (!($2 in r)) r[$2] = $1; next } !/\[ignored\]$/ && r[$1] ~ /^(core|extra|multilib)$/ { print $1 }')"
+[ -z "$behind" ] || first
 targets="$(pacman -S --needed --print --print-format '%n' -- "$@")" || first
 for n in $targets; do
   case " $* " in *" $n "*) continue ;; esac
   if pacman -Qq "$n" >/dev/null 2>&1; then first; fi
 done
-exec pacman -S --noconfirm --needed --disable-download-timeout -- "$@"
+pacman -S --noconfirm --needed --disable-download-timeout -- "$@"
 "#;
 
 /// Updates the named apps.
@@ -191,6 +241,16 @@ mod tests {
     #[test]
     fn the_script_says_the_sentence_that_is_listened_for() {
         assert!(ROOT_SCRIPT.contains(&format!("echo '{SYSTEM_FIRST}'")));
+    }
+
+    #[test]
+    fn a_system_behind_its_lists_is_noticed() {
+        let sl = "core glibc 2-2 [installed: 2-1]\nextra vlc 2\nchaotic-aur vlc 3\nchaotic-aur brave 2\nzohara-stable zohara-store 2\n";
+        assert!(system_is_behind("glibc 2-1 -> 2-2\n", sl));
+        assert!(system_is_behind("brave 1 -> 2\nvlc 1 -> 2\n", sl), "vlc is the system's: the first repository counts");
+        assert!(!system_is_behind("", sl));
+        assert!(!system_is_behind("brave 1 -> 2\nzohara-store 1 -> 2\n", sl), "the Store's own apps and Zohara's programs may be behind");
+        assert!(!system_is_behind("glibc 2-1 -> 2-2 [ignored]\n", sl), "held on purpose");
     }
 
     #[test]

@@ -11,7 +11,8 @@ license=('GPL-3.0-or-later')
 depends=('pacman')
 install=zohara-keyring.install
 source=('zohara.gpg' 'zohara-trusted' 'zohara-revoked')
-sha256sums=('SKIP' 'SKIP' 'SKIP')
+# After changing one of the files: updpkgsums
+sha256sums=('68c314e977269eab877211ab9b8b57c9368d97b8f62aed9d2273ff1294370b15' 'ad05057bb19fa7c9ed5c699114d3f272a2b34d2a9bf0e71a68e06aa5c1200f0e' 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
 
 pkgver() {
   # CI passes _PKGVER (so every build is newer than the last); by hand it stays at 1.

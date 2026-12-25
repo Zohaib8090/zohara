@@ -454,7 +454,10 @@ fn aur_install(package_name: &str, tx: &std::sync::mpsc::Sender<Event>) -> Resul
         (!t.is_empty()).then(|| Progress { fraction: None, text: t.chars().take(90).collect() })
     };
     match run_streaming(cmd, text, || None, tx) {
-        Ok((st, _)) if st.success() => Ok(()),
+        Ok((st, _)) if st.success() => {
+            crate::aur::forget_viewed(package_name);
+            Ok(())
+        }
         Ok((st, _)) if matches!(st.code(), Some(126) | Some(127)) => Err("The password prompt was cancelled, so nothing was changed.".to_string()),
         Ok((_, err)) if crate::buildbudget::looks_out_of_memory(&err) => Err(crate::buildbudget::too_big(&crate::buildbudget::current())),
         Ok((_, err)) => Err(aur_failure(&err)),
@@ -488,6 +491,7 @@ pub fn run_job(source: &AppSource, package_name: &str, remove: bool, tx: &std::s
     }
     let _ = tx.send(Event::Progress(Progress { fraction: None, text: "Starting…".into() }));
     let res = match (source, remove) {
+        (AppSource::Pacman, false) if crate::pacman_updates::system_updates_waiting() => Err(crate::pacman_updates::SYSTEM_FIRST_INSTALL.to_string()),
         (AppSource::Pacman, false) => pacman_admin(&["-S", "--noconfirm", "--needed", "--", package_name], false, tx),
         (AppSource::Pacman | AppSource::Aur, true) => pacman_admin(&["-Rs", "--noconfirm", "--", package_name], true, tx),
         (AppSource::Aur, false) => aur_install(package_name, tx),
