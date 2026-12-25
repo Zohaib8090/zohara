@@ -147,7 +147,7 @@ or experimental in 1.3. So 1.2 is a fixes release on Plasma: the new desktop is 
 | `zohara-keyring/PKGBUILD` | `SKIP` instead of checksums | real SHA-256 sums; run `updpkgsums` after changing a file |
 | Settings, `main.rs` (its own `fixes-1.2`) | the window waited for `pacman -Si zohara-agent` on beta and stable | the window opens first; the Zohara Agent row appears when pacman has answered |
 
-**Tested (cloud session, no Arch mirrors there):** 87 Store tests and 19 Welcome tests outside the GTK build (the one test that needs `vercmp` could not run);
+**Tested (cloud session, no Arch mirrors there):** 87 Store tests and 19 Welcome tests outside the GTK build (tests that need the internet or a full session were left out);
 the full Store, Welcome and Settings code type-checks against the GTK bindings; the Store's root script ran against real pacman with local test repositories,
 5 of 5 cases, where the old script fails 2 of them; the keyring sums match the files.
 **Not tested:** a real package build on the pinned Arch day (start the three `Build & Publish` workflows on the branch: off master they only build),
