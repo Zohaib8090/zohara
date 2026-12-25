@@ -1,6 +1,7 @@
 # Zohara OS 1.2: preparation plan (written 2026-12-10)
 
-Status: PLAN ONLY. Nothing here is published. 1.1 came out on 2026-10-11/12 (ISO 2026.10.10).
+Status (2026-12-25): fixes are on the branches `fixes-1.2` of `zohara` and `zohara-settings`, not on master and not published. **Section 10 is the current
+state**; where an older section differs, section 10 wins. 1.1 came out on 2026-10-11/12 (ISO 2026.10.10).
 Order of work, decided by the owner: **1. this doc, 2. screenshots, 3. the work** (fixes, removals, website, ISO).
 
 The list below comes from the commit logs since 2026-10-12 (zohara 57 commits, zohara-settings 109,
@@ -52,7 +53,7 @@ the screenshot pass is also the check. If a feature does not show up or work in 
 ### Store
 - Search the AUR (warning and script viewer); install `.flatpak` / `.flatpakref` and AppImages; open `appstream://` links.
 - Notify-only update checks for AUR and AppImages; AUR builds get a memory/CPU budget.
-- Security review fixes: build script bound to the one the user read, private work folders, AppImage updates checked against the published sha256, Flathub set up twice handled. Open: finding 2 (AppImage with no checksum).
+- Security review fixes: build script bound to the one the user read, private work folders, AppImage updates checked against the published sha256, Flathub set up twice handled. Finding 2 (AppImage with no checksum): asks first, on branch `fixes-1.2`.
 - New rule (2026-12-03): the Store owns all apps, Settings only the OS. Built (commit bccb47b), not click-tested.
 
 ### Installer and system
@@ -71,7 +72,7 @@ the screenshot pass is also the check. If a feature does not show up or work in 
 - Sidebar order: DONE in Settings main (Network & internet above Bluetooth & devices; a "Zohara" group with Zohara Update, Zohara Link, Zohara Agent; About and Troubleshoot at the end). The page formerly called Zohara AI is now **Zohara Agent** (shown only where the app can be had). Screenshots must show this order. (An earlier version of this doc wrongly said it was not done: it was read from an outdated local clone.)
 - Restricted mode: parked, unfinished. Keep hidden.
 - Waydroid: microphone hang and an Instagram crash are open.
-- Store finding 2 (AppImage without checksum): ask or refuse?
+- Store finding 2 (AppImage without checksum): **ask** (owner, 2026-12-25): say that no checksum is available and let the person go on or cancel. A checksum that does not match stays refused.
 - Package date and kernel are pinned to 2026-10-13: move forward only after a VM test (NVIDIA 620.73.04 GA107 crash reports, linux-zen 7.3.7).
 - Anything the owner thinks is "a bit wrong": to be listed in the next chat and added here.
 
@@ -127,3 +128,51 @@ Hardware that the VM cannot show (real HDR, dedicated GPU, Bluetooth devices, ba
 - **Slow start.** Settings runs `pacman -Si zohara-agent` (about 0.7 s here) and `id -nG` and builds the Home page before it shows a window. Plan: show the window first, fill the slow parts in afterwards; measure before and after in the VM.
 
 - 2026-12-14: item 3 done: Settings 0.1.0.202612141711 promoted to stable after VM click tests (Store 202612092005 was already on stable); verified with real pacman. Counter is now live on stable.
+
+## 10. State on 2026-12-25
+
+**Direction (owner):** Zohara moves from KDE Plasma to its own desktop (`zohara-desktop`); Plasma stays as a choice. The new desktop is standard in 2.0,
+or experimental in 1.3. So 1.2 is a fixes release on Plasma: the new desktop is not part of it, and no new Plasma-only polish is started for it.
+
+### Fixed on branch `fixes-1.2` (not on master)
+| Where | Problem | Now |
+|---|---|---|
+| Store, `community_updates.rs` | an AppImage update with no published checksum went in with only a log line | asks first, Cancel is the default; without a yes nothing is downloaded. The first-install question says it too |
+| Store, `community_updates.rs`, `aur.rs` | update checks and AUR requests could be redirected to plain http | https only, at most 5 redirects |
+| Store, `pacman_updates.rs`, `backend.rs` | newer package lists could stay behind on an older system, so the next install mixed two days | stops when a system package is behind the lists, and puts the lists back when nothing was installed |
+| Store, `aur.rs` | the build script was compared once only, and never for updates | compared at every try until the build succeeds, updates included. A script nobody opened still has nothing to compare with |
+| Store, `appimage.rs` | an update with a bad id became a second app; a file name over 100 characters gave an app that could not be removed | refused; ids are cut at 100 |
+| Welcome, `migrate.rs` | root wrote through guessable names and links in people's folders; old owner numbers and set-user-ID came along | folders held open, unguessable names, owner and mode set on the open file, the old disk mounted where only root can enter |
+| Welcome, `migrate.rs` | found while fixing: an old `/home` that is a link off that disk led into the running system, whose files would then be "moved" onto themselves and removed | the job stops before touching anything |
+| `zohara-keyring/PKGBUILD` | `SKIP` instead of checksums | real SHA-256 sums; run `updpkgsums` after changing a file |
+| Settings, `main.rs` (its own `fixes-1.2`) | the window waited for `pacman -Si zohara-agent` on beta and stable | the window opens first; the Zohara Agent row appears when pacman has answered |
+
+**Tested (cloud session, no Arch mirrors there):** 87 Store tests and 19 Welcome tests outside the GTK build (the one test that needs `vercmp` could not run);
+the full Store, Welcome and Settings code type-checks against the GTK bindings; the Store's root script ran against real pacman with local test repositories,
+5 of 5 cases, where the old script fails 2 of them; the keyring sums match the files.
+**Not tested:** a real package build on the pinned Arch day (start the three `Build & Publish` workflows on the branch: off master they only build),
+any window or click, a whole move from a real old disk, and the start time of Settings before and after.
+
+### systemd 263 (reached Arch on 2026-12-24)
+It does not reach 1.2: `zohara-pipeline/manifest.json` still approves 2026/10/13. For the day that date moves: the only unit with `ProtectSystem=strict` is
+`zohara-active-count.service`, which writes only to its `StateDirectory`, and `70-zohara-uinput.rules` has no empty match. Read, not run.
+
+### Gate checklist (section 8) today
+1. **Desktop work:** `zohara-desktop` branch `compositor-2026-12-23` (pushed 12-25) has a per-app graphics card choice (`crates/shell-services/src/gpu.rs`).
+   Whether all 18 commits of the laptop's `claude-display` are in it can only be compared on the laptop. It does not hold up 1.2.
+2. **Stable screenshots in the VM, light and dark:** not done.
+3. **Settings and Store to stable:** done on 12-14, but without the fixes above. Once `fixes-1.2` is on master and main, Store, Settings, Welcome and Keyring need
+   a new build, the click test and a new promotion. Settings `main` has also gained the page that installs Zohara's own desktop (alpha only) since 12-14.
+4. **Blockers:** the AppImage rule is written (above). The Waydroid microphone hang and Instagram crash are open: no fix or notes for them in these repositories.
+   Until the owner decides otherwise the 1.2 text does not mention microphone use in Android apps or Instagram.
+
+### Click test before stable
+- Updates page: an AppImage whose release has no checksum: Cancel changes nothing, "Update anyway" updates it.
+- Open an AppImage file: the question, then "Install anyway".
+- Update a Chaotic-AUR app; install a repository app; build an AUR app after "View script".
+- Welcome: move from an old disk (ext4 and Btrfs), files owned by the new account, old system kept when something stayed behind.
+- Settings on the stable channel: opens at once; the Agent row stays away when the channel does not have it.
+
+### The owner decides
+- Waydroid: leave it out of the 1.2 text, or hold 1.2 until it is fixed.
+- A new ISO for 1.2, or updates only; the ISO date, and the release name.
