@@ -86,7 +86,7 @@ Zohara OS is a young project. Try it in a virtual machine or on a spare computer
 
 ## More
 
-- Website: https://zohara-website.onrender.com/
+- Website: https://zohara.zohaibbaig.com/
 - Source and issues: https://github.com/Zohaib8090/zohara
 - Licence: MIT and GPL-3.0-or-later; third-party software keeps its own licences.
 EOF

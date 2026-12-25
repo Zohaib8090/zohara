@@ -87,7 +87,7 @@ Zohara OS is still being finished. Try it in a virtual machine or on a spare com
 
 | | Where | Use it for |
 |---|---|---|
-| **Tested release** | [Zohara OS 1.1 ISO, build 2026.10.10](https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bm27e3oxmp04/b/zohara-os/o/zohara-os-2026.10.10-x86_64.iso) (Oracle Cloud, about 4.0 GB) | Most people. Also linked from the [website](https://zohara-website.onrender.com/). |
+| **Tested release** | [Zohara OS 1.1 ISO, build 2026.10.10](https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bm27e3oxmp04/b/zohara-os/o/zohara-os-2026.10.10-x86_64.iso) (Oracle Cloud, about 4.0 GB) | Most people. Also linked from the [website](https://zohara.zohaibbaig.com/). |
 | **Test builds** | [GitHub Actions: Build Zohara OS ISO](../../actions/workflows/build-iso.yml) | The newest changes, which may be broken. |
 
 To get a test build, sign in to GitHub, open the latest successful run and download the `zohara-os-x86_64` artifact
@@ -162,7 +162,7 @@ Zohara OS is dual-licensed under **MIT** and **GPL-3.0-or-later**. Per-file and 
 ## Maintainer and community
 
 - Maintainer: Zohaib Baig, [@Zohaib8090](https://github.com/Zohaib8090) on GitHub
-- Website: [zohara-website.onrender.com](https://zohara-website.onrender.com/)
+- Website: [zohara.zohaibbaig.com](https://zohara.zohaibbaig.com/)
 - Instagram: [@zo._.baig](https://www.instagram.com/zo._.baig/)
 - Project repository: [github.com/Zohaib8090/zohara](https://github.com/Zohaib8090/zohara)
 - Issues, feature requests, and discussion: use the GitHub issue tracker on this repository
