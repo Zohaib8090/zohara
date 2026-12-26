@@ -173,8 +173,8 @@ log "Building $IMAGE image (compiles calamares + debtap from AUR and both Rust c
 # build (see the ZOHARA_SETTINGS_SHA comment in Dockerfile) — without this,
 # a push to zohara-settings would not reach an ISO rebuilt on this machine
 # once the image had been built here once before.
-settings_sha=$(git ls-remote https://github.com/Zohaib8090/zohara-settings.git main | cut -f1)
-echo "  zohara-settings main: ${settings_sha:-<could not resolve, using cached layer>}"
+settings_sha=$(bash "$BUILD_DIR/scripts/settings-sha.sh")   # zohara-profile/settings-ref: a fixed commit, or a branch
+echo "  zohara-settings: $settings_sha"
 # Build against the same Arch day users are pinned to (the signed manifest's approved_date),
 # exactly as CI does, so a local ISO matches a released one.
 approved_date=""

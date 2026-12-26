@@ -58,8 +58,7 @@ if [[ "${ZOHARA_ARCH_DATE:-}" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]]; then
     echo "  (test build: using ZOHARA_ARCH_DATE=$ZOHARA_ARCH_DATE instead of the approved $APPROVED_DATE)"
     APPROVED_DATE="$ZOHARA_ARCH_DATE"
 fi
-SETTINGS_SHA=$(git ls-remote https://github.com/Zohaib8090/zohara-settings.git main | cut -f1)
-[ -n "$SETTINGS_SHA" ] || die "could not resolve zohara-settings main"
+SETTINGS_SHA=$(bash scripts/settings-sha.sh) || die "could not resolve the zohara-settings commit (zohara-profile/settings-ref)"
 echo "  Arch snapshot: $APPROVED_DATE"
 echo "  zohara-settings: $SETTINGS_SHA"
 

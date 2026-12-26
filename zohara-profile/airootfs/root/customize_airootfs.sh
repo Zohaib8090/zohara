@@ -72,7 +72,7 @@ EOF
 # taken from the day this image was built. These used to disagree: 2026.08
 # here and in the branding, 1.0 in the static os-release/lsb-release files.
 # Release number people see (About, os-release, the installer). The ISO file name still carries the build date.
-ZOHARA_VERSION="1.1"
+ZOHARA_VERSION="1.2"
 cat > /etc/os-release << EOF
 NAME="Zohara OS"
 PRETTY_NAME="Zohara OS $ZOHARA_VERSION"

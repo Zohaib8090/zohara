@@ -1,7 +1,7 @@
 # Zohara OS 1.2: preparation plan (written 2026-12-10)
 
-Status (2026-12-25): fixes are on the branches `fixes-1.2` of `zohara` and `zohara-settings`, not on master and not published. **Section 10 is the current
-state**; where an older section differs, section 10 wins. 1.1 came out on 2026-10-11/12 (ISO 2026.10.10).
+Status (2026-12-25): fixes are on the branches `fixes-1.2` of `zohara` and `zohara-settings`, not on master and not published. The release
+candidate is the branch `release-1.2-rc` (section 11). **Sections 10 and 11 are the current state**; where an older section differs, they win. 1.1 came out on 2026-10-11/12 (ISO 2026.10.10).
 Order of work, decided by the owner: **1. this doc, 2. screenshots, 3. the work** (fixes, removals, website, ISO).
 
 The list below comes from the commit logs since 2026-10-12 (zohara 57 commits, zohara-settings 109,
@@ -176,3 +176,50 @@ It does not reach 1.2: `zohara-pipeline/manifest.json` still approves 2026/10/13
 ### The owner decides
 - Waydroid: leave it out of the 1.2 text, or hold 1.2 until it is fixed.
 - A new ISO for 1.2, or updates only; the ISO date, and the release name.
+
+## 11. Release candidate, branch `release-1.2-rc` (2026-12-26)
+
+Owner, 2026-12-26: make a 1.2 release candidate as a branch of this repository with all the new packages; **not to be released yet**. Pushing the branch builds
+and publishes nothing: every workflow here starts from master, beta (Store), `v*` tags, pull requests or a manual start, and `zohara-packages` refuses builds
+of this repository that are not from master.
+
+What the branch holds on top of `fixes-1.2`:
+- `ZOHARA_VERSION` is 1.2 (About, os-release, installer).
+- The ISO takes Settings from one fixed commit, `zohara-profile/settings-ref`, instead of whatever is on `main`. **After the release put `main` back in that file on
+  master**, or development ISOs keep the 1.2 Settings.
+
+### Packages (channel databases read on 2026-12-26)
+| Package | Stable now | In 1.2 | State |
+|---|---|---|---|
+| `zohara-store` | 0.1.0.202612092005 | new build of this branch | fixes of section 10 |
+| `zohara-settings` | 0.1.0.202612141711 | new build of `zohara-settings` branch `release-1.2-rc` (e578b42) | today's stable plus the faster start. Without the page for Zohara's own desktop, which is on `main` since 12-25 |
+| `zohara-welcome` | 0.1.0.202609290649 | new build of this branch | the "still being finished" banner is gone (on alpha since 10-06), fixes of section 10 |
+| `zohara-fluent-icon-theme`, `-cursor-theme`, `-gtk-theme` | not there | 202610211535 | on alpha; must go to stable, or updated machines keep the Chaotic -git builds |
+| `zohara-nordzy-icon-theme` | not there | 202610211535 | **missing from alpha too, see below** |
+| `zohara-keyring` | 202610051318 | unchanged | same files; only the recipe has real checksums now |
+| `zohara-snapshots` | 1-2 | unchanged | |
+| `zohara-voice`, `zohara-voice-model` | 1.9.4-2, 1-1 | unchanged | |
+| `zohara-linkd` | 0.1.0.202610171656 | unchanged | alpha has 0.1.0.202611120032 with the newer Link features; section 1 lists some of them, so either that build goes to stable or the text drops them |
+| Zohara's calendar | not there | **to be added** | waits for the fixes the owner wants first. Then: its package on stable, its name in `zohara-profile/packages.x86_64` if the ISO ships it, and a row here |
+
+Left out, alpha only: `zohara-compositor` (own desktop), `zohara-agent`, `zohara-ai`, `zohara-terminal`, `zohara-update`, `zohara-usermgr`.
+
+### Found while making the branch
+1. **No ISO can be built today, from any branch.** The Dockerfile takes the four theme packages from alpha and stops when one is missing, and `zohara-nordzy-icon-theme` is not
+   in the alpha database. The build that holds all four (run 39626994570) is kept by GitHub until 2027-01-19: publishing it to alpha again fixes it. After that date
+   the themes need a new 45-minute build. Why the package went missing is not known.
+2. **Updated computers will still say 1.1.** The version is written only when an ISO is built; no package changes it. Open: a small step in a Zohara package, or leave it.
+3. **How it can be published later:** Store, Welcome and themes only from a master build; Settings only from its `main`, `beta` or `stable` branch. For a Settings without the
+   desktop page that means its `stable` branch.
+
+### Moving the Arch date (not moved: 2026/10/13)
+The plan asks for a VM test first, and the owner signs the date. What a move brings:
+| Part | At 10-13 | Later | Meaning |
+|---|---|---|---|
+| Plasma | 6.7.5, with the X11 session | 6.8 from 10-15 | X11 session goes away; Settings on stable must have the X11 step (it is in today's stable, which is newer than `e871787`) |
+| Kernel and NVIDIA | before Linux 7.3 | 7.3.x, 620.73.04 | [open report](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1700): laptop RTX 3050 and 3050 Ti (GA107) not started by the driver. A commenter traced it to a PCI change in 7.3.4; not confirmed by NVIDIA, no fix there on 12-23. 620.85.02 is newer but has its own freeze report |
+| systemd | 262 | 263 from 12-24 | read in section 10: nothing of Zohara's seems hit; not run |
+| Own packages | built against 10-13 | rebuild all | the CI containers follow the approved date by themselves; `latte-dock-ng` and other Chaotic packages need a check |
+
+Suggestion: ship 1.2 on 10-13. If a newer date is wanted, 10-14 is the last one with Plasma 6.7, and any date with 7.3.4 or later waits for the NVIDIA fix.
+Not checked: which exact kernel and driver each later day holds (the Arch archive cannot be reached from the cloud session).

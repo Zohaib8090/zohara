@@ -52,6 +52,9 @@ if [[ "${FORCE_REBUILD:-0}" == "1" ]]; then
     echo "==> Cloning zohara-settings standalone repo..."
     if [ ! -d "$REPO/zohara-settings-rs" ]; then
         git clone --depth 1 https://github.com/Zohaib8090/zohara-settings.git "$REPO/zohara-settings-rs"
+        settings_sha="$(bash "$REPO/scripts/settings-sha.sh")"   # zohara-profile/settings-ref
+        git -C "$REPO/zohara-settings-rs" fetch --depth 1 origin "$settings_sha"
+        git -C "$REPO/zohara-settings-rs" checkout -q --detach FETCH_HEAD
     fi
     echo "==> FORCE_REBUILD=1 -- building zohara-settings..."
     (cd "$REPO/zohara-settings-rs" && cargo build --release)

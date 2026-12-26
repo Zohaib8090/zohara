@@ -140,7 +140,8 @@ USER root
 #   https://github.com/Zohaib8090/zohara-settings
 # We clone it at build time (depth=1, no history) instead of vendoring
 # the source into this repo. To iterate on the Settings app, push to
-# zohara-settings; this repo just consumes the latest main.
+# zohara-settings; this repo takes the commit named in zohara-profile/settings-ref
+# (a branch name there, such as main, means its newest commit).
 #
 # ZOHARA_SETTINGS_SHA exists purely to bust Docker's layer cache: the RUN
 # below has identical text on every build, so without something upstream
@@ -155,7 +156,10 @@ USER root
 ARG ZOHARA_SETTINGS_SHA=unknown
 USER builder
 RUN echo "zohara-settings @ ${ZOHARA_SETTINGS_SHA}" && \
-    git clone --depth 1 https://github.com/Zohaib8090/zohara-settings.git /tmp/zohara-settings-rs
+    git clone --depth 1 https://github.com/Zohaib8090/zohara-settings.git /tmp/zohara-settings-rs && \
+    if [ "$ZOHARA_SETTINGS_SHA" != unknown ]; then \
+      cd /tmp/zohara-settings-rs && git fetch --depth 1 origin "$ZOHARA_SETTINGS_SHA" && git checkout -q --detach FETCH_HEAD; \
+    fi
 COPY --chown=builder:builder zohara-store-rs /tmp/zohara-store-rs
 # zohara-welcome: the welcome app and migration tool (replaced four PyQt5 scripts).
 COPY --chown=builder:builder zohara-welcome /tmp/zohara-welcome-rs

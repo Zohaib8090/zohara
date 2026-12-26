@@ -55,9 +55,10 @@ jobs:
         # in Dockerfile) so a push to zohara-settings always reaches the
         # next ISO build instead of possibly being served from a cached
         # layer that still has an older clone.
-        sha=$(git ls-remote https://github.com/Zohaib8090/zohara-settings.git main | cut -f1)
+        # Which commit: zohara-profile/settings-ref (a fixed commit for a release, "main" during development).
+        sha=$(bash scripts/settings-sha.sh)
         echo "sha=$sha" >> "$GITHUB_OUTPUT"
-        echo "Resolved zohara-settings main to $sha"
+        echo "Building with zohara-settings $sha"
 
     - name: Resolve approved Arch date
       id: approved
