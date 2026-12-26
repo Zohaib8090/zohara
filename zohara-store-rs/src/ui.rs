@@ -955,7 +955,7 @@ fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
     card(app, cache, None)
 }
 
-/// `missing`: why the app cannot be installed yet. The card then has a button that is off, the reason, and no details.
+/// `missing`: why the app cannot be installed yet. The card then says so next to a button that is off, and has no details.
 fn card(app: &AppInfo, cache: &Cache, missing: Option<&str>) -> gtk4::Widget {
     let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
     card.add_css_class("app-card");
@@ -998,26 +998,19 @@ fn card(app: &AppInfo, cache: &Cache, missing: Option<&str>) -> gtk4::Widget {
 
     let foot = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     foot.set_margin_top(8);
-    let meta = gtk4::Label::new(Some(&card_meta(app)));
+    let meta = gtk4::Label::new(Some(missing.unwrap_or(&card_meta(app))));
     meta.add_css_class("card-meta");
+    meta.set_wrap(missing.is_some());
     meta.set_hexpand(true);
     meta.set_xalign(0.0);
     foot.append(&meta);
-    if let Some(why) = missing {
+    if missing.is_some() {
         let off = gtk4::Button::with_label("Get");
         off.add_css_class("card-btn");
         off.set_valign(gtk4::Align::Center);
         off.set_sensitive(false);
         foot.append(&off);
         col.append(&foot);
-        let reason = gtk4::Label::new(Some(why));
-        reason.add_css_class("card-status");
-        reason.set_xalign(0.0);
-        reason.set_wrap(true);
-        reason.set_width_chars(20);
-        reason.set_max_width_chars(34);
-        reason.set_margin_top(6);
-        col.append(&reason);
         card.append(&col);
         return card.upcast();
     }
@@ -1041,7 +1034,7 @@ fn card(app: &AppInfo, cache: &Cache, missing: Option<&str>) -> gtk4::Widget {
 
 fn card_meta(app: &AppInfo) -> String {
     let src = match app.source {
-        AppSource::Pacman if crate::own_apps::is_own(&app.package_name) => "Zohara",
+        AppSource::Pacman if crate::own_apps::is_own(&app.package_name) => "", // the publisher line says it already
         AppSource::Pacman => "Arch",
         AppSource::Flatpak => "Flathub",
         AppSource::Aur => "AUR",

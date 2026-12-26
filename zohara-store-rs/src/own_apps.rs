@@ -29,7 +29,7 @@ const APPS: [OwnApp; 4] = [
     OwnApp {
         package: "zohara-calendar",
         name: "Zohara Calendar",
-        description: "Your events by month, week or day, with reminders and Hijri dates",
+        description: "Your events and reminders, with Hijri dates",
         icon: "zohara-store-calendar",
         category: AppCategory::Productivity,
         announced: true,
@@ -102,7 +102,7 @@ impl State {
         match self {
             State::Ready => None,
             State::NotYet => Some("Not available yet"),
-            State::NoLists => Some("Check for updates in Settings first, then open the Store again"),
+            State::NoLists => Some("Check for updates in Settings first"),
         }
     }
 }
