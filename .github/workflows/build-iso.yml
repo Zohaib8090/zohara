@@ -64,8 +64,7 @@ jobs:
       id: approved
       run: |
         # The ISO is built from the same Arch day users are pinned to.
-        d=$(curl -fsSL https://raw.githubusercontent.com/Zohaib8090/zohara-pipeline/main/manifest.json | sed -n 's/.*"approved_date": *"\([0-9/]*\)".*/\1/p')
-        [ -n "$d" ] || { echo "::error::could not read approved_date from zohara-pipeline"; exit 1; }
+        d=$(bash scripts/approved-date.sh) || { echo "::error::could not read approved_date from zohara-pipeline"; exit 1; }
         echo "date=$d" >> "$GITHUB_OUTPUT"
         echo "Building against Arch as of $d"
 

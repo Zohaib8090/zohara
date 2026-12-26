@@ -49,9 +49,7 @@ if [ "$MODE" = clean ]; then
 fi
 
 log "Resolving inputs the same way CI does"
-APPROVED_DATE=$(curl -fsSL https://raw.githubusercontent.com/Zohaib8090/zohara-pipeline/main/manifest.json \
-    | sed -n 's/.*"approved_date": *"\([0-9/]*\)".*/\1/p')
-[ -n "$APPROVED_DATE" ] || die "could not read approved_date from zohara-pipeline"
+APPROVED_DATE=$(bash scripts/approved-date.sh) || die "could not read approved_date from zohara-pipeline"
 # Test builds: ZOHARA_ARCH_DATE=2026/10/20 pins the image to another Arch day without touching the signed list.
 # Such an image is for testing only; machines do not take a day from here, only from the signed approval.
 if [[ "${ZOHARA_ARCH_DATE:-}" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]]; then

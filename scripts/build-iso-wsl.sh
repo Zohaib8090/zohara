@@ -179,9 +179,7 @@ echo "  zohara-settings: $settings_sha"
 # exactly as CI does, so a local ISO matches a released one.
 approved_date=""
 if [ "$PIN" -eq 1 ]; then
-    approved_date=$(curl -fsSL --max-time 20 https://raw.githubusercontent.com/Zohaib8090/zohara-pipeline/main/manifest.json \
-        | sed -n 's/.*"approved_date": *"\([0-9/]*\)".*/\1/p' || true)
-    [ -n "$approved_date" ] || die "could not read approved_date from zohara-pipeline (offline? use --no-pin for live Arch)"
+    approved_date=$(bash "$BUILD_DIR/scripts/approved-date.sh") || die "could not read approved_date from zohara-pipeline (offline? use --no-pin for live Arch)"
 fi
 echo "  Arch snapshot day: ${approved_date:-live (not pinned)}"
 docker build \

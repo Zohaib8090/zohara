@@ -1,7 +1,7 @@
 # Zohara OS 1.2: preparation plan (written 2026-12-10)
 
 Status (2026-12-25): fixes are on the branches `fixes-1.2` of `zohara` and `zohara-settings`, not on master and not published. The release
-candidate is the branch `release-1.2-rc` (section 11). **Sections 10 and 11 are the current state**; where an older section differs, they win. 1.1 came out on 2026-10-11/12 (ISO 2026.10.10).
+candidate is the branch `release-1.2-rc` (section 11). **Sections 10 to 13 are the current state**; where an older section differs, the newest wins. 1.1 came out on 2026-10-11/12 (ISO 2026.10.10).
 Order of work, decided by the owner: **1. this doc, 2. screenshots, 3. the work** (fixes, removals, website, ISO).
 
 The list below comes from the commit logs since 2026-10-12 (zohara 57 commits, zohara-settings 109,
@@ -192,7 +192,7 @@ What the branch holds on top of `fixes-1.2`:
 | Package | Stable now | In 1.2 | State |
 |---|---|---|---|
 | `zohara-store` | 0.1.0.202612092005 | new build of this branch | fixes of section 10 |
-| `zohara-settings` | 0.1.0.202612141711 | new build of `zohara-settings` branch `release-1.2-rc` (e578b42) | today's stable plus the faster start. Without the page for Zohara's own desktop, which is on `main` since 12-25 |
+| `zohara-settings` | 0.1.0.202612141711 | new build of `zohara-settings` branch `release-1.2-rc` (commit in `zohara-profile/settings-ref`) | today's stable plus the faster start, the kernel module protection (section 13) and the version step. Without the page for Zohara's own desktop, which is on `main` since 12-25 |
 | `zohara-welcome` | 0.1.0.202609290649 | new build of this branch | the "still being finished" banner is gone (on alpha since 10-06), fixes of section 10 |
 | `zohara-fluent-icon-theme`, `-cursor-theme`, `-gtk-theme` | not there | 202610211535 | on alpha; must go to stable, or updated machines keep the Chaotic -git builds |
 | `zohara-nordzy-icon-theme` | not there | 202610211535 | **missing from alpha too, see below** |
@@ -209,7 +209,8 @@ Left out, alpha only: `zohara-compositor` (own desktop), `zohara-agent`, `zohara
 1. **No ISO can be built today, from any branch.** The Dockerfile takes the four theme packages from alpha and stops when one is missing, and `zohara-nordzy-icon-theme` is not
    in the alpha database. The build that holds all four (run 39626994570) is kept by GitHub until 2027-01-19: publishing it to alpha again fixes it. After that date
    the themes need a new 45-minute build. Why the package went missing is not known.
-2. **Updated computers will still say 1.1.** The version is written only when an ISO is built; no package changes it. Open: a small step in a Zohara package, or leave it.
+2. **Updated computers and the version number.** `zohara-settings.install` only turned the old build dates into 1.1, so 1.1 would have stayed. Fixed on the Settings
+   branch: installing the 1.2 Settings makes it 1.2 (tested on sample files).
 3. **How it can be published later:** Store, Welcome and themes only from a master build; Settings only from its `main`, `beta` or `stable` branch. For a Settings without the
    desktop page that means its `stable` branch.
 
@@ -222,8 +223,7 @@ The plan asks for a VM test first, and the owner signs the date. What a move bri
 | systemd | 262 | 263 from 12-24 | read in section 10: nothing of Zohara's seems hit; not run |
 | Own packages | built against 10-13 | rebuild all | the CI containers follow the approved date by themselves; `latte-dock-ng` and other Chaotic packages need a check |
 
-Suggestion: ship 1.2 on 10-13. If a newer date is wanted, 10-14 is the last one with Plasma 6.7, and any date with 7.3.4 or later waits for the NVIDIA fix.
-Not checked: which exact kernel and driver each later day holds (the Arch archive cannot be reached from the cloud session).
+**Replaced by section 13:** staying on 10-13 is no longer the advice, because of a security hole in its kernel.
 
 ## 12. Target date and channels (owner, 2026-12-26)
 
@@ -257,3 +257,64 @@ To use it:
 4. Afterwards stable must get the same or newer versions, or computers that go back to stable keep the candidate.
 
 If the owner means only the branches by "test channels", none of this is needed.
+
+## 13. Kernel: security hole in 7.2.9, and how computers get a fixed one (2026-12-26)
+
+The owner wants the kernel's bug and security fixes to reach existing computers with 1.2. **No date is approved: that is the owner's step, with his key.**
+
+### Does CVE-2026-145930 ("Dirty Wrap") affect Zohara?
+**Treat it as yes.** Any program or user on the computer can become the administrator, and working attack code is public ([disclosure](https://www.openwall.com/lists/oss-security/2026/12/16/3)).
+- Affected from 4.20; fixed in 6.1.195, 6.6.165, 6.12.122, 6.18.68, 7.3.9 and 7.4-rc6. Zohara's 7.2.9 is inside, and [7.2 ended with 7.2.15](https://lwn.net/Articles/1104629/) in November, before the fix.
+- The hole is in the module `tls`. An ordinary user gets it loaded through a user namespace (the module `bonding` pulls it in). Zohara needs user namespaces for Flatpak and its sandboxes.
+- Not proven: Arch was not on the list of tested systems, and Zohara was not attacked. That Arch builds `tls` as a module (`CONFIG_TLS=m`) is expected but was not read from its config (the site
+  refused). Check on a real computer: `modinfo tls`. If it said "builtin", the protection below would do nothing.
+
+### Protection now, for 7.2.9 (on the Settings branch, not published)
+`/usr/lib/modprobe.d/zohara-tls.conf` sends every load of `tls` through `/usr/lib/zohara/zohara-tls-gate`: refused on a kernel without the fix, loaded as always on a fixed one.
+- **Undo:** none needed, it ends by itself with the new kernel. By hand: an empty `/etc/modprobe.d/zohara-tls.conf` and a restart.
+- **Stops working meanwhile:** network bonding, some server network cards (Mellanox ConnectX, Chelsio, Netronome), NFS over TLS, kernel TLS in web servers. HTTPS, browsers and VPNs do not use it.
+- If `tls` is loaded and in use when Settings updates, the computer is protected from the next restart.
+- Tested: 30-odd kernel versions; real `modprobe` with a made-up module tree sends `tls`, `tcp-ulp-tls` and `bonding` through the gate. Not tested: a real 7.2.9 computer.
+- It covers this hole only. 7.2 gets no fixes for any other, so it is not a replacement for the new kernel.
+
+### Ways to a fixed kernel
+| | A. A newer day for everything | B. Only kernel, headers and NVIDIA on top of 10-13 |
+|---|---|---|
+| How | approve a day with `linux-zen` 7.3.9 or later in `manifest-v2.json` | nothing can do it today: the signed list can hold packages back, not add single ones, and a `linux-zen` in Zohara's own channel loses to Arch's because Arch's repositories come first |
+| Work | tests, and the approval tool that writes the second list (unfinished on `zohara-pipeline` branch `wip/x11-gate`) | a new field in the signed list, new code that runs as administrator, and its tests |
+| Risk | 2.5 months of changes at once: Plasma 6.8 without X11, systemd 263, NVIDIA 620.85.02 | new kernel with October tools: a mix nobody else runs, and every later kernel fix needs it again |
+| Already tested | Settings with the X11 protection is on stable since 12-14; a full update 10-13 to 11-28 passed in the VM | nothing |
+
+**Recommendation: A, with the protection going out first.** B is not quicker once its code is written and tested.
+
+**Which day:** Arch moved `linux-zen` 7.3.10 to its normal repositories on 12-23 in the evening, so 2026/12/24 is the first candidate. Before choosing, read that day's
+package list on the laptop: `linux-zen` must be 7.3.9 or later. The archive cannot be read from the cloud session.
+
+### NVIDIA
+- **RTX 3050 and 3050 Ti laptops (GA107):** a PCI change in 7.3.4 can keep the card from starting ([report](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1700)). Seen on two Lenovo Legion models; drivers 615.78.08, 620.70.06 and
+  620.73.04 all fail, so **no driver version avoids it**. Kernels before 7.3.4 avoid it but have the security hole. No sign was found that 7.3.10 fixes it; its change list could not be read. The laptop
+  still runs on its Intel graphics, but a monitor on the NVIDIA port stays dark.
+- **Driver 620.85.02** (Arch's since 12-04) has open reports of freezes ([RTX 5070 laptop](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1717)) and damaged data ([RTX 3050 laptop](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1695)), one reporter each, neither confirmed by NVIDIA.
+  Existing computers can stay on 615.78.08: the signed list can hold `nvidia-open-dkms`, `nvidia-utils`, `lib32-nvidia-utils` and `opencl-nvidia` (per a session of 12-12 it builds against 7.3.8; to
+  repeat with the chosen kernel). New ISOs would get 620.85.02, because the ISO build does not read the held list.
+- Ask for a test on a real RTX 3050 laptop before approving. The VM has no NVIDIA card.
+
+### Order, and what must not be mixed up
+1. Settings 1.2 (with the protection) on stable, **built against 10-13**, so that it starts on computers that have not moved yet. Package builds therefore stay on `manifest.json`.
+2. Tests below, then the owner signs the day into `manifest-v2.json`. Never into `manifest.json`: an older Settings would remove Plasma (X11) without asking.
+3. The ISO after that. ISO builds read the second list first since this branch (`scripts/approved-date.sh`); before, a new ISO would have shipped 7.2.9 again.
+
+### Tests before the day is approved (VM, except where noted)
+- [ ] Update from the 1.1 ISO: Settings 1.2 first, then the whole system through the Update page, with a throwaway key as on 11-29
+- [ ] Restart: `uname -r` is 7.3.9 or later, no failed units, Wi-Fi, sound, sleep; Settings, Store, Welcome open
+- [ ] The protection: on 7.2.9 `modprobe tls` is refused; on the new kernel it works
+- [ ] Snapshot: go back to the one before the update, start, and update again. **Going back also brings back 7.2.9**; the protection is there only if Settings 1.2 was already in that snapshot
+- [ ] X11: signed in to Plasma (X11) the update waits; the question appears; afterwards Plasma (Wayland) and Xfce sign in
+- [ ] A failed download half way: the computer stays on 10-13
+- [ ] NVIDIA modules build for the new kernel (container), then a real laptop: card starts, external monitor, sleep, a game
+- [ ] Fresh install from an ISO of that day
+
+### What it does to 31 December
+The protection adds no delay. The kernel day adds about a day of VM tests and needs a real NVIDIA laptop, on the same Monday and Tuesday as the rest, so together they are **not likely to
+be all done by Thursday**. If the tests are not clean by Wednesday evening the owner chooses: 1.2 on the 31st with the protection and the kernel a few days later, or 1.2 when the kernel is ready.
+Whatever cannot wait is the protection: it can go to stable before 1.2.
