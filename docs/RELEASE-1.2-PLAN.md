@@ -285,12 +285,13 @@ The owner wants the kernel's bug and security fixes to reach existing computers 
 | Risk | 2.5 months of changes at once: Plasma 6.8 without X11, systemd 263, NVIDIA 620.85.02 | new kernel with October tools: a mix nobody else runs, and every later kernel fix needs it again |
 | Already tested | Settings with the X11 protection is on stable since 12-14; a full update 10-13 to 11-28 passed in the VM | nothing |
 
-**Recommendation: A, with the protection going out first.** B is not quicker once its code is written and tested.
+**Recommendation: A, with the protection going out first (section 14 says what must be ready before the kernel day).** B is not quicker once its code is written and tested.
 
 **Which day:** Arch moved `linux-zen` 7.3.10 to its normal repositories on 12-23 in the evening, so 2026/12/24 is the first candidate. Before choosing, read that day's
 package list on the laptop: `linux-zen` must be 7.3.9 or later. The archive cannot be read from the cloud session.
 
 ### NVIDIA
+**Corrected by section 14:** the start fault is tied to Legion Gen 7 laptops, and the driver should not be held at 615.78.08.
 - **RTX 3050 and 3050 Ti laptops (GA107):** a PCI change in 7.3.4 can keep the card from starting ([report](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1700)). Seen on two Lenovo Legion models; drivers 615.78.08, 620.70.06 and
   620.73.04 all fail, so **no driver version avoids it**. Kernels before 7.3.4 avoid it but have the security hole. No sign was found that 7.3.10 fixes it; its change list could not be read. The laptop
   still runs on its Intel graphics, but a monitor on the NVIDIA port stays dark.
@@ -318,3 +319,64 @@ package list on the laptop: `linux-zen` must be 7.3.9 or later. The archive cann
 The protection adds no delay. The kernel day adds about a day of VM tests and needs a real NVIDIA laptop, on the same Monday and Tuesday as the rest, so together they are **not likely to
 be all done by Thursday**. If the tests are not clean by Wednesday evening the owner chooses: 1.2 on the 31st with the protection and the kernel a few days later, or 1.2 when the kernel is ready.
 Whatever cannot wait is the protection: it can go to stable before 1.2.
+
+## 14. Graphics cards on the newer kernel (2026-12-26)
+
+The owner asked for every family, AMD and Intel too. Compared: `linux-zen` 7.2.9 with the October packages against 7.3.10 or 7.3.11 with NVIDIA 620.85.02, Mesa 26.3.x and December firmware.
+**This is reading, not testing:** no card was started. "Safe" means that no report of a new fault was found for that family; a fault nobody reported would not show.
+
+### Result
+| Family | Move? | What was found |
+|---|---|---|
+| Intel integrated, 6th to 14th generation | yes | nothing found that is new in 7.3 |
+| Intel Core Ultra (Meteor, Arrow, Lunar, Panther Lake) | yes, less certain | Lunar Lake: one black screen report on 7.3.6 (title only, another distribution's kernel). Panther Lake: black panel on a cold start since 7.1.6, so already there today |
+| Intel Arc A and B | yes | B580: one report of games crashing on 7.3.9 with Mesa 26.3.3, no older version named as good. Nothing for the A series |
+| NVIDIA GTX 16, RTX 20, 30, 40, 50 | yes, except the next row | single reports of freezes on 620.85.02 (below) |
+| **NVIDIA RTX 3050 / 3050 Ti in Lenovo Legion Gen 7 laptops** | **no** | the card does not start |
+| NVIDIA GTX 10 and older | no change | NVIDIA's driver no longer covers them; they run on `nouveau` today and will after. No new `nouveau` fault found |
+| **AMD laptops with Ryzen graphics** | **wait** | screen brightness stuck at full on several models |
+| **AMD RX 9070 / 9070 XT** | **wait** | the whole computer can crash |
+| AMD RX 5000, 6000, 7000, 9060 | yes, with a note | pale colours over HDMI (below) |
+| AMD RX 400/500 (Polaris) and older | yes, less certain | one RX 580 report: black screen on CachyOS 7.3.1, not tried on Arch's own kernel |
+
+### The faults that matter
+1. **AMD laptops, brightness stuck.** The slider moves and the screen stays at full. IdeaPad Gaming 3 (Ryzen 7 4800H): good on 7.2.15, bad on 7.3.3 to 7.3.8 ([Fedora](https://discussion.fedoraproject.org/t/screen-brightness-stuck-at-max-in-kernel-7-3-x/210313)); HP Victus 15 (Ryzen 5 5600H): bad on 7.3.6 ([report](https://github.com/omacom/omarchy/issues/21797)); ROG Ally X too.
+   Likely cause: 7.3 takes some ordinary panels for OLED. No fixed version was found, and no boot option was shown to help. Certainty: high that it is real, unknown how many models.
+2. **RX 9070 series, crash.** Kernel panic after "Failed to allocate phantom plane", from 7.3.9 on, hours apart, on the desktop or in games ([CachyOS](https://discuss.cachyos.org/t/linux-cachyos-7-3-9-2-kernel-panic-null-pointer-dereference-in-amdgpu-after-failed-to-allocate-phantom-plane-on-rx-9070-xt-during-chrome-video-playback/40467), [cause](https://github.com/omacom/omarchy-pkgs/issues/6597)); on the kernel's own [regression list](https://linux-regtracking.leemhuis.info/regzbot/stable/).
+   A fix is written but was not in 7.3.11 or 7.4 on 12-24. Boot option `amdgpu.dcdebugmask=0x20000` should avoid it (one person, one day). 7.3.8 does not have the fault but has the security hole.
+3. **RTX 3050 / 3050 Ti in Legion Gen 7.** Corrects section 13, which said all RTX 3050 laptops: the two reports are a Legion Y7000P IAH7 and a Legion 5 Pro 16IAH7 with the same BIOS, and other RTX 3050 laptops (HP Victus) do start on 7.3. From 7.3.4, also in 6.18.63 and later.
+   A simple patch is posted, no released fix found. The laptop runs on Intel graphics; the NVIDIA card and ports on it are off.
+4. **AMD over HDMI, pale colours.** Since 7.3 "Automatic" sends the limited range; some monitors then show black as grey ([Arch forum](https://bbs.archlinux.org/viewtopic.php?pid=2314219#p2314219), RX 5600, 5700 XT, 7600). Fix by hand in Plasma: Display, RGB range, Full. Cosmetic.
+5. **AMD, not starting ("PSP load kdb failed").** RX 6600, 7600, 7900 XTX, 9060 XT, 9070 on CachyOS and Bazzite kernels. For the RX 6600 XT the reporter of [#1262](https://github.com/CachyOS/linux-cachyos/issues/1262) found **Arch's own 7.3.10 fine**, so it looks like those distributions' patches. `linux-zen` itself was not tried by anyone found; `iommu=pt` gets round it.
+6. **Single reports, one person each:** RX 6650 XT does not sleep on 7.3.8; Radeon 680M graphics resets on 7.3.10 (title only); Renoir laptop loses its second monitor from 7.3.6; Ryzen 7 8845HS with RTX 4070 black on a cold start from battery on 7.3.3.
+
+### NVIDIA driver: take 620.85.02, do not hold 615.78.08
+Section 13 suggested holding the old driver. That is withdrawn:
+- On Linux 7.3 the 615 driver cannot switch the card off when idle ([#1507](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1507)), so hybrid laptops lose battery life. 620.85.02 fixes it, by another project that [dropped its patch](https://github.com/bcrescimanno/homelab-nix/pull/1129) (title read).
+- NVIDIA's December bulletin closes a hole that gives any local user more rights (CVE-2026-65152). Fixed from 620.73.04 on the 620 branch; 615 is not named among the fixed ones, so treat today's driver as open.
+- Known against 620.85.02, few reporters each, no answer from NVIDIA: RTX 5070 laptop freezes ([#1717](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1717)), RTX 3050 6 GB laptop damaged data ([#1695](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1695)), RTX 3060 Ti crashes in games (also on older drivers).
+
+### Mesa and firmware
+- Take a day with **Mesa 26.3.3 or later**: it repairs faults of 26.3 on Tiger Lake, Meteor Lake, Polaris and with KWin on Intel.
+- AMD firmware 20260910-1 broke the Radeon 680M; 20260910-2 repaired it in September, before today's date.
+
+### What Zohara can do for the affected computers
+**Today: nothing per computer.** The signed list holds packages back for everyone or for no one. There is one kernel in the boot menu. Going back means an old snapshot (Btrfs only), which brings back 7.2.9 with its hole.
+
+**Proposed: a second kernel in the boot menu, `linux-lts` with its headers.** Arch has 6.18.70, which contains the Dirty Wrap fix (6.18.68).
+- Helps by the reports: RX 9070, RX 6650 XT sleep, RX 6600. Brightness: expected, since the fault came with 7.3, but nobody was found who tried it. **Does not help the Legion:** the same PCI change is in 6.18.63 and later.
+- Settings can already offer a package by hardware (`data/recommended.json`, `when: amd-gpu`), but that shows after the update and knows only the maker, not the model. It would also reach AMD desktops.
+- To build: the boot menu must be rebuilt after installing (no hook for that was found in the profile), NVIDIA modules must build for both kernels, `/boot` needs the room, and Settings needs a "start with the older kernel" switch, because the owner wants buttons.
+- Must come with the new date, not before: the `linux-lts` of 10-13 has the hole too.
+
+**Also proposed: a question before the update** on the computers above, like the X11 one (`x11_gate.rs`): "Your laptop's brightness control may stop working after this update", with Update and Wait. It needs the model or card number, which Settings does not compare today. Whoever waits keeps the `tls` protection.
+
+### Does it change the recommendation?
+**Yes, in the order, not in the goal.** The new kernel stays the aim, and 1.2 on the 31st goes out with the protection only. The kernel day follows once
+1. `linux-lts` is in the boot menu and tested, or the brightness and RX 9070 fixes are in a released kernel;
+2. it was tried on one real AMD laptop and one real NVIDIA laptop (the VM has neither);
+3. the day has Mesa 26.3.3 and NVIDIA 620.85.02 or later.
+
+### Not opened or only partly read
+`gitlab.freedesktop.org` (the AMD and Intel trackers themselves) was not opened, only pages that quote it. NVIDIA #1713 and #1507, omarchy #24171, #22669 and #24148, bazzite #6422: title only, the page did not load.
+The change lists of 7.3.8 to 7.3.11 were read in part; 7.3.8 limits the pale-colour change to HDMI, and no brightness, RX 9070 or Legion fix was seen in the parts read.
