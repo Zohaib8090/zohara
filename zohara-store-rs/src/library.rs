@@ -130,9 +130,9 @@ fn arch_app(pkg: &str, name: String, icon: String, comment: String, foreign: boo
 }
 
 /// Parts of the desktop itself. They have launchers (an emoji picker, a login screen) but removing them would
-/// break the session, so the Library never offers them.
+/// break the session, so the Library never offers them. The Zohara apps a person chose to add are ordinary apps.
 fn is_protected(pkg: &str) -> bool {
-    pkg.starts_with("zohara-")
+    (pkg.starts_with("zohara-") && !crate::own_apps::is_own(pkg))
         || pkg.starts_with("linux")
         || matches!(
             pkg,
@@ -187,7 +187,7 @@ pub fn arch_apps() -> Vec<AppInfo> {
             .find_map(|p| std::fs::read_to_string(p).ok().as_deref().and_then(parse_desktop));
         if let Some((name, icon, comment)) = found {
             let is_foreign = foreign.contains(&pkg);
-            apps.push(arch_app(&pkg, name, icon, comment, is_foreign));
+            apps.push(crate::own_apps::info(&pkg).unwrap_or_else(|| arch_app(&pkg, name, icon, comment, is_foreign)));
         }
     }
     apps
@@ -317,6 +317,7 @@ mod tests {
             assert!(is_protected(p), "{p}");
         }
         assert!(!is_protected("kate"));
+        assert!(!is_protected("zohara-calendar"), "the person added it, so the person can remove it");
     }
 
     #[test]
@@ -336,6 +337,6 @@ mod tests {
             println!("{:<28} {:<24} icon={}", a.name, a.package_name, a.icon_name);
         }
         println!("{} apps", apps.len());
-        assert!(!apps.iter().any(|a| a.package_name.starts_with("zohara-")));
+        assert!(!apps.iter().any(|a| a.package_name.starts_with("zohara-") && !crate::own_apps::is_own(&a.package_name)));
     }
 }

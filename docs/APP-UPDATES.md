@@ -18,3 +18,20 @@ Replaces the rule of 2026-10-06 ("the Store updates only Flathub"). The Store ha
 * Limit: pacman cannot see a library an app needs without naming a version. Such an app could update, or be left behind, and not open.
 
 Code: `zohara-settings/src/sysupdate/ownership.rs`, `zohara-store-rs/src/pacman_updates.rs`.
+
+## Installing Zohara's own apps (2026-12-26)
+
+The Store's Home has a section **Zohara apps** with a short text and a **Get** button for each of the owner's apps that a
+person can add: Calendar, Link, Agent and Terminal. Who updates them does not change: installed from the Store, they are
+still updated in Settings.
+
+* Shown only where the computer's update channel has the package, or where it is installed. On 2026-12-26 that is Link on
+  stable, and Link, Agent and Terminal on alpha.
+* Calendar is always shown. Until the channel has `zohara-calendar`, its button is off and the card says "Not available yet".
+* What every Zohara computer has (Settings, Store, Welcome, snapshots, voice typing) and parts of the desktop are not listed.
+* Only `zohara-*` repositories count; package names are fixed in the code.
+* The apps are ordinary apps in the Library too, so they can be removed there.
+* An older `zohara-ai` stops the Store from installing Zohara Agent (the two conflict); Settings > Zohara Agent replaces it.
+
+Code: `zohara-store-rs/src/own_apps.rs` (the list and the rules, 6 tests), `own_apps_section` in `ui.rs`. To add an app, add it
+to `APPS`.

@@ -814,6 +814,7 @@ fn build_home_page(cache: &Cache, go_apps: Rc<dyn Fn()>, go_games: Rc<dyn Fn()>)
         cache,
         Some(go_apps.clone()),
     ));
+    page.append(&own_apps_section(cache));
     page.append(&section("Top games", "Free games to try", top_games(), cache, Some(go_games)));
     page.append(&section("For developers", "Editors, version control and tools", dev_apps(), cache, Some(go_apps)));
 
@@ -905,6 +906,32 @@ fn section(title: &str, subtitle: &str, apps: Vec<AppInfo>, cache: &Cache, see_a
     sec.upcast()
 }
 
+/// Zohara's own apps. Filled in once pacman has said which ones this computer can have; the window does not wait for that.
+fn own_apps_section(cache: &Cache) -> gtk4::Widget {
+    let sec = section(crate::own_apps::TITLE, crate::own_apps::SUBTITLE, Vec::new(), cache, None);
+    sec.set_visible(false);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::own_apps::offered());
+    });
+    let (cache, weak) = (cache.clone(), sec.downgrade());
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || match rx.try_recv() {
+        Ok(offered) => {
+            let grid = weak.upgrade().and_then(|s| s.last_child()).and_downcast::<gtk4::FlowBox>();
+            if let (Some(sec), Some(grid)) = (weak.upgrade(), grid) {
+                for (app, state) in crate::own_apps::shelf(offered.as_ref(), |p| cache.is_installed(&AppSource::Pacman, p)) {
+                    grid.append(&card(&app, &cache, state.reason()));
+                }
+                sec.set_visible(true);
+            }
+            glib::ControlFlow::Break
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Err(_) => glib::ControlFlow::Break,
+    });
+    sec
+}
+
 // ── Cards ─────────────────────────────────────────────────────────────────────
 
 fn app_grid(apps: &[AppInfo], cache: &Cache) -> gtk4::FlowBox {
@@ -925,10 +952,17 @@ fn app_grid(apps: &[AppInfo], cache: &Cache) -> gtk4::FlowBox {
 /// One app: icon, name, publisher, a two-line description, rating and the Get/Remove button. Clicking anywhere else
 /// on the card opens the details dialog.
 fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
+    card(app, cache, None)
+}
+
+/// `missing`: why the app cannot be installed yet. The card then has a button that is off, the reason, and no details.
+fn card(app: &AppInfo, cache: &Cache, missing: Option<&str>) -> gtk4::Widget {
     let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
     card.add_css_class("app-card");
     card.set_widget_name(app.category.label()); // read by the category chips on the Apps page
-    card.set_cursor_from_name(Some("pointer"));
+    if missing.is_none() {
+        card.set_cursor_from_name(Some("pointer"));
+    }
 
     let icon = create_app_icon(&app.icon_name, &app.id, 56);
     icon.set_valign(gtk4::Align::Start);
@@ -969,6 +1003,24 @@ fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
     meta.set_hexpand(true);
     meta.set_xalign(0.0);
     foot.append(&meta);
+    if let Some(why) = missing {
+        let off = gtk4::Button::with_label("Get");
+        off.add_css_class("card-btn");
+        off.set_valign(gtk4::Align::Center);
+        off.set_sensitive(false);
+        foot.append(&off);
+        col.append(&foot);
+        let reason = gtk4::Label::new(Some(why));
+        reason.add_css_class("card-status");
+        reason.set_xalign(0.0);
+        reason.set_wrap(true);
+        reason.set_width_chars(20);
+        reason.set_max_width_chars(34);
+        reason.set_margin_top(6);
+        col.append(&reason);
+        card.append(&col);
+        return card.upcast();
+    }
     let inst = installer(app, cache);
     foot.append(&inst.button);
     col.append(&foot);
@@ -989,6 +1041,7 @@ fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
 
 fn card_meta(app: &AppInfo) -> String {
     let src = match app.source {
+        AppSource::Pacman if crate::own_apps::is_own(&app.package_name) => "Zohara",
         AppSource::Pacman => "Arch",
         AppSource::Flatpak => "Flathub",
         AppSource::Aur => "AUR",
@@ -1039,7 +1092,7 @@ fn show_details(from: &gtk4::Widget, app: &AppInfo, cache: &Cache) {
 
     let info = adw::PreferencesGroup::new();
     let rows: [(&str, String); 3] = [
-        ("Source", match app.source { AppSource::Pacman => "Arch Linux software sources".into(), AppSource::Flatpak => "Flathub".into(), AppSource::Aur => "AUR: built on your computer from a community script, not reviewed by Zohara".into(), AppSource::AppImage => "AppImage: a single file kept in your own folder, not checked by Zohara".into() }),
+        ("Source", match app.source { AppSource::Pacman if crate::own_apps::is_own(&app.package_name) => "Zohara's own software source".into(), AppSource::Pacman => "Arch Linux software sources".into(), AppSource::Flatpak => "Flathub".into(), AppSource::Aur => "AUR: built on your computer from a community script, not reviewed by Zohara".into(), AppSource::AppImage => "AppImage: a single file kept in your own folder, not checked by Zohara".into() }),
         ("Package", app.package_name.clone()),
         ("Category", app.category.label().to_string()),
     ];

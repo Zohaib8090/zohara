@@ -560,6 +560,9 @@ pub(crate) fn looks_like_library(name: &str) -> bool {
 }
 
 fn app_from_package(repo: &str, name: &str, desc: &str) -> crate::app_info::AppInfo {
+    if let Some(own) = crate::own_apps::info(name).filter(|_| repo.starts_with("zohara")) {
+        return own;
+    }
     crate::app_info::AppInfo {
         id: name.to_string(),
         name: pretty_name(name),
