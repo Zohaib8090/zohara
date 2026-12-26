@@ -200,7 +200,8 @@ What the branch holds on top of `fixes-1.2`:
 | `zohara-snapshots` | 1-2 | unchanged | |
 | `zohara-voice`, `zohara-voice-model` | 1.9.4-2, 1-1 | unchanged | |
 | `zohara-linkd` | 0.1.0.202610171656 | unchanged | alpha has 0.1.0.202611120032 with the newer Link features; section 1 lists some of them, so either that build goes to stable or the text drops them |
-| Zohara's calendar | not there | **to be added** | waits for the fixes the owner wants first. Then: its package on stable, its name in `zohara-profile/packages.x86_64` if the ISO ships it, and a row here |
+| Zohara's calendar (`zohara-calendar`) | not there | later addition, if ready | optional: on the channel, **not installed by itself**, so not in `packages.x86_64` and no package depends on it. Fixes first; does not hold up 1.2 |
+| Zohara's file manager | not there | later addition, if ready | **new installs only**: into `packages.x86_64` and the new user's default for folders. Existing computers keep Dolphin, so nothing may depend on it or replace Dolphin. Does not hold up 1.2 |
 
 Left out, alpha only: `zohara-compositor` (own desktop), `zohara-agent`, `zohara-ai`, `zohara-terminal`, `zohara-update`, `zohara-usermgr`.
 
@@ -223,3 +224,36 @@ The plan asks for a VM test first, and the owner signs the date. What a move bri
 
 Suggestion: ship 1.2 on 10-13. If a newer date is wanted, 10-14 is the last one with Plasma 6.7, and any date with 7.3.4 or later waits for the NVIDIA fix.
 Not checked: which exact kernel and driver each later day holds (the Arch archive cannot be reached from the cloud session).
+
+## 12. Target date and channels (owner, 2026-12-26)
+
+**Target: Thursday 2026-12-31.** It is a target, not a yes: the release waits for the owner's word. What is not ready stays out of 1.2.
+
+| Day | Step | Needs | Can it slip? |
+|---|---|---|---|
+| Sun 12-27 | Package builds of `release-1.2-rc`; the missing Nordzy theme back on alpha | the owner's yes to both | little: the builds run on GitHub. A failure on the real Arch day is still possible, the code was only type-checked against GTK |
+| Mon 12-28 | **Last day for anything new.** Test ISO from the branch, then VM: fresh install, and an update from 1.1 | the owner asks for the ISO; the VM rig is on the laptop | **yes**: the update from 1.1 to these packages was never run, and a failure costs a day |
+| Tue 12-29 | Click test (list in section 10) | the owner | **yes**: only the owner can do it |
+| Wed 12-30 | Screenshots, light and dark; website text | VM on the stable packages | **most likely to miss**: about 25 Settings pages plus Store and Welcome, each twice. Suggested fallback: release with Home, Update, Gaming, Display and the Store, the rest later |
+| Thu 12-31 | On the owner's word: branch to master, master builds, stable, ISO, website | the owner | the ISO takes about an hour to build, then upload and a boot test |
+
+The calendar and the file manager are in only if they are on alpha and tested by Monday evening. The Waydroid microphone and Instagram problems have no fix in sight for this
+date: they stay out of the text.
+
+### Release candidate branches per repository
+Every repository with 1.2 changes has a `release-1.2-rc`; changes for 1.2 collect there.
+- `zohara` and `zohara-settings`: have it.
+- `zohara-website`: gets one with the first 1.2 text or picture. Nothing yet.
+- `zohara-link`: gets one only if the newer Link goes into 1.2 (section 11).
+- `zohara-packages`, `zohara-pipeline`, `zohara-apps`, `zohara-updates-system`: nothing for 1.2. `zohara-agent`, `zohara-terminal`, `zohara-desktop`: alpha only.
+
+### Is the beta channel free for release candidates? (read on 2026-12-26, nothing changed)
+Yes: it holds one package (`zohara-keyring` 202610051318), and the daily counter has never counted a computer on it (it began in December and misses older installs).
+To use it:
+1. A computer follows one channel only, so beta needs **every** Zohara package of 1.2, unchanged ones included. Until then a computer on beta gets no Zohara updates.
+2. `zohara-packages/scripts/verify-source-run.sh` accepts builds of `zohara` only from master, and of `zohara-settings` only from `main`, `beta` or `stable`. A rule that lets
+   `release-1.2-rc` go to beta, and to beta only, has to be added.
+3. The approved Arch date is one file for all channels, so beta cannot try a newer Arch day.
+4. Afterwards stable must get the same or newer versions, or computers that go back to stable keep the candidate.
+
+If the owner means only the branches by "test channels", none of this is needed.
