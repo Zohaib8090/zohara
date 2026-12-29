@@ -1723,3 +1723,72 @@ fn icon_for(id: &str) -> &'static str {
         _ => "application-x-executable",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all<T: IsA<gtk4::Widget>>(root: &impl IsA<gtk4::Widget>) -> Vec<T> {
+        let (mut found, mut next) = (Vec::new(), root.as_ref().first_child());
+        while let Some(w) = next {
+            found.extend(w.clone().downcast::<T>().ok());
+            found.extend(all::<T>(&w));
+            next = w.next_sibling();
+        }
+        found
+    }
+
+    fn run_for(ms: u64) {
+        let done = Rc::new(Cell::new(false));
+        let d = done.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || d.set(true));
+        while !done.get() {
+            glib::MainContext::default().iteration(true);
+        }
+    }
+
+    fn picture(name: &str) {
+        run_for(900);
+        let Some(folder) = std::env::var_os("PICTURES") else { return };
+        let file = std::path::Path::new(&folder).join(format!("{name}.png"));
+        let _ = std::process::Command::new("import").args(["-window", "root"]).arg(file).status();
+    }
+
+    /// The Extensions button follows the switch in Settings while the Store is open. scripts/store-extensions-test.sh prepares for it.
+    #[test]
+    #[ignore = "needs a screen and scripts/store-extensions-test.sh"]
+    fn live_extensions_button() {
+        adw::init().unwrap();
+        let file = crate::extensions::file().unwrap();
+        let switch = |on: bool| {
+            // as Settings writes it
+            let new = file.with_extension("new");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&new, format!("{{\"format\":1,\"enabled\":{on}}}")).unwrap();
+            std::fs::rename(&new, &file).unwrap();
+            run_for(1500);
+        };
+        switch(false);
+        let window = adw::ApplicationWindow::builder().default_width(1100).default_height(750).content(&build()).build();
+        window.present();
+        run_for(1500);
+        let pill = |name: &str| all::<gtk4::ToggleButton>(&window).into_iter().find(|b| b.label().as_deref() == Some(name)).unwrap();
+        picture("1-off");
+        assert!(!pill("Extensions").is_visible());
+        handle_request(Request::Page("extensions".into()));
+        assert!(pill("Home").is_active(), "the page cannot be opened from outside either");
+
+        switch(true);
+        assert!(pill("Extensions").is_visible(), "it comes while the Store is open");
+        pill("Extensions").set_active(true);
+        run_for(800);
+        picture("2-on");
+        let shown = |text: &str| all::<gtk4::Label>(&window).iter().any(|l| l.is_mapped() && l.text() == text);
+        assert!(shown("Touch controls") && !shown("Evil"));
+
+        switch(false);
+        assert!(!pill("Extensions").is_visible() && pill("Home").is_active(), "and goes, with its page");
+        handle_request(Request::Page("extensions".into()));
+        assert!(pill("Home").is_active());
+    }
+}
