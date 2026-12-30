@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <clipPath id="t"><rect x="10" y="10" width="108" height="108" rx="24"/></clipPath>
+  <g clip-path="url(#t)">
+  <rect x="10" y="10" width="108" height="108" fill="#000000"/>
+  <path d="M27.4 22H54.6A5.4 5.4 0 0 1 60 27.4V54.6A5.4 5.4 0 0 1 54.6 60H27.4A5.4 5.4 0 0 1 22 54.6V27.4A5.4 5.4 0 0 1 27.4 22Z" fill="#000000" stroke="#ffffff" stroke-width="2"/>
+  <path d="M32 30.2 H50 L32 51.8 H50" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+  <path d="M73.4 22H100.6A5.4 5.4 0 0 1 106 27.4V54.6A5.4 5.4 0 0 1 100.6 60H73.4A5.4 5.4 0 0 1 68 54.6V27.4A5.4 5.4 0 0 1 73.4 22Z" fill="#000000" stroke="#ffffff" stroke-width="2"/>
+  <ellipse cx="87" cy="41" rx="9" ry="10.8" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+  <path d="M27.4 68H54.6A5.4 5.4 0 0 1 60 73.4V100.6A5.4 5.4 0 0 1 54.6 106H27.4A5.4 5.4 0 0 1 22 100.6V73.4A5.4 5.4 0 0 1 27.4 68Z" fill="#000000" stroke="#ffffff" stroke-width="2"/>
+  <path d="M32 76.2 V97.8 M50 76.2 V97.8 M32 87 H50" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+  <path d="M73.4 68H100.6A5.4 5.4 0 0 1 106 73.4V100.6A5.4 5.4 0 0 1 100.6 106H73.4A5.4 5.4 0 0 1 68 100.6V73.4A5.4 5.4 0 0 1 73.4 68Z" fill="#ffe45c" stroke="#ffffff" stroke-width="2"/>
+  <path d="M78 97.8 L87 76.2 L96 97.8 M81.6 90 H92.4" fill="none" stroke="#000000" stroke-width="4.5"/>
+  </g>
+</svg>

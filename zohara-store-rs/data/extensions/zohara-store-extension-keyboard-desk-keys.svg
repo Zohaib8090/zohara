@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <clipPath id="t"><rect x="10" y="10" width="108" height="108" rx="24"/></clipPath>
+  <g clip-path="url(#t)">
+  <rect x="10" y="10" width="108" height="108" fill="#25231f"/>
+  <path d="M26.5 22H55.5A4.5 4.5 0 0 1 60 26.5V55.5A4.5 4.5 0 0 1 55.5 60H26.5A4.5 4.5 0 0 1 22 55.5V26.5A4.5 4.5 0 0 1 26.5 22Z" transform="translate(0 5)" fill="#17150f"/>
+  <path d="M26.5 22H55.5A4.5 4.5 0 0 1 60 26.5V55.5A4.5 4.5 0 0 1 55.5 60H26.5A4.5 4.5 0 0 1 22 55.5V26.5A4.5 4.5 0 0 1 26.5 22Z" fill="#4a463e"/>
+  <path d="M29 29 H42 L29 44.6 H42" fill="none" stroke="#f3eee2" stroke-width="3"/>
+  <path d="M72.5 22H101.5A4.5 4.5 0 0 1 106 26.5V55.5A4.5 4.5 0 0 1 101.5 60H72.5A4.5 4.5 0 0 1 68 55.5V26.5A4.5 4.5 0 0 1 72.5 22Z" transform="translate(0 5)" fill="#17150f"/>
+  <path d="M72.5 22H101.5A4.5 4.5 0 0 1 106 26.5V55.5A4.5 4.5 0 0 1 101.5 60H72.5A4.5 4.5 0 0 1 68 55.5V26.5A4.5 4.5 0 0 1 72.5 22Z" fill="#4a463e"/>
+  <ellipse cx="81.5" cy="36.8" rx="6.5" ry="7.8" fill="none" stroke="#f3eee2" stroke-width="3"/>
+  <path d="M26.5 68H55.5A4.5 4.5 0 0 1 60 72.5V101.5A4.5 4.5 0 0 1 55.5 106H26.5A4.5 4.5 0 0 1 22 101.5V72.5A4.5 4.5 0 0 1 26.5 68Z" transform="translate(0 5)" fill="#17150f"/>
+  <path d="M26.5 68H55.5A4.5 4.5 0 0 1 60 72.5V101.5A4.5 4.5 0 0 1 55.5 106H26.5A4.5 4.5 0 0 1 22 101.5V72.5A4.5 4.5 0 0 1 26.5 68Z" fill="#4a463e"/>
+  <path d="M29 75 V90.6 M42 75 V90.6 M29 82.8 H42" fill="none" stroke="#f3eee2" stroke-width="3"/>
+  <path d="M72.5 68H101.5A4.5 4.5 0 0 1 106 72.5V101.5A4.5 4.5 0 0 1 101.5 106H72.5A4.5 4.5 0 0 1 68 101.5V72.5A4.5 4.5 0 0 1 72.5 68Z" transform="translate(0 5)" fill="#17150f"/>
+  <path d="M72.5 68H101.5A4.5 4.5 0 0 1 106 72.5V101.5A4.5 4.5 0 0 1 101.5 106H72.5A4.5 4.5 0 0 1 68 101.5V72.5A4.5 4.5 0 0 1 72.5 68Z" fill="#3f6f76"/>
+  <path d="M75 90.6 L81.5 75 L88 90.6 M77.6 85 H85.4" fill="none" stroke="#ffffff" stroke-width="3"/>
+  </g>
+</svg>

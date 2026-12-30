@@ -30,9 +30,18 @@ pub fn enabled() -> bool {
     file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|text| is_on(&text))
 }
 
-/// `zohara-extension-touch-controls` -> `Touch controls`
+/// What the description of a package that holds a look for the on-screen keyboard begins with (packaging/PKGBUILD of zohara-extensions).
+const THEME: &str = "Keyboard theme: ";
+
+/// Looks for the on-screen keyboard have a part of the page to themselves: there are many, and one is in use at a time.
+pub fn is_keyboard_theme(package: &str) -> bool {
+    package.starts_with("zohara-extension-keyboard-")
+}
+
+/// `zohara-extension-touch-controls` -> `Touch controls`, `zohara-extension-keyboard-truck-art` -> `Truck art`
 fn name(package: &str) -> String {
-    let words = package.strip_prefix(PREFIX).unwrap_or(package).replace('-', " ");
+    let own = package.strip_prefix(PREFIX).unwrap_or(package);
+    let words = own.strip_prefix("keyboard-").unwrap_or(own).replace('-', " ");
     let mut letters = words.chars();
     letters.next().map(|first| first.to_uppercase().collect::<String>() + letters.as_str()).unwrap_or_default()
 }
@@ -50,8 +59,9 @@ fn from_lists(offered: &str, installed: &str) -> Vec<AppInfo> {
             id: package.clone(),
             name: name(&package),
             publisher: "Zohara".into(),
-            description,
-            icon_name: "zohara-store-extension".into(),
+            description: description.strip_prefix(THEME).unwrap_or(&description).into(),
+            // data/extensions has a picture for the ones known today; ui.rs has another for the rest
+            icon_name: package.replacen("zohara-", "zohara-store-", 1),
             source: AppSource::Pacman,
             package_name: package,
             category: AppCategory::Utilities,
@@ -93,5 +103,16 @@ mod tests {
         assert_eq!(names, ["Gone", "Touch controls"]);
         assert_eq!(all[1].description, "Buttons on the touch screen");
         assert!(from_lists("", "").is_empty());
+    }
+
+    #[test]
+    fn keyboard_themes() {
+        let offered = "zohara-alpha/zohara-extension-keyboard-truck-art 0.3.0-1\n    Keyboard theme: Painted panels\nzohara-alpha/zohara-extension-key-sounds 0.3.0-1\n    A click for each key\n";
+        let all = from_lists(offered, "");
+        let (sounds, theme) = (&all[0], &all[1]);
+        assert_eq!((theme.name.as_str(), theme.description.as_str()), ("Truck art", "Painted panels"));
+        assert!(is_keyboard_theme(&theme.package_name) && !is_keyboard_theme(&sounds.package_name));
+        assert_eq!(theme.icon_name, "zohara-store-extension-keyboard-truck-art");
+        assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("data/extensions/{}.svg", theme.icon_name)).is_file());
     }
 }

@@ -339,9 +339,13 @@ pub fn build() -> gtk4::Widget {
                     if p == "updates" {
                         updates_btn.set_active(true);
                     }
-                    if p == "extensions" && crate::extensions::enabled() {
-                        extensions_btn.set_visible(true);
-                        extensions_btn.set_active(true);
+                    if p == "extensions" {
+                        if crate::extensions::enabled() {
+                            extensions_btn.set_visible(true);
+                            extensions_btn.set_active(true);
+                        } else {
+                            say_extensions_are_off(&stack_w);
+                        }
                     }
                 }
                 Request::AppStream(id) => open_by_id(from, catalog.clone(), ready.clone(), curated.clone(), cache.clone(), id, entry.clone(), toggle.clone(), 0),
@@ -693,6 +697,25 @@ fn follow_extensions_switch(button: &gtk4::ToggleButton, home: &gtk4::ToggleButt
     std::mem::forget(watch);
 }
 
+fn open_settings() {
+    if let Ok(mut child) = std::process::Command::new("zohara-settings").args(["--page", "Apps"]).spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// Somebody asked for the page from outside the Store while the switch in Settings is off.
+fn say_extensions_are_off(from: &impl IsA<gtk4::Widget>) {
+    let d = adw::AlertDialog::new(
+        Some("Extensions are off"),
+        Some("To see them here, turn on Zohara Extensions in Settings, under Apps > Extensions."),
+    );
+    d.add_responses(&[("close", "Close"), ("settings", "Open Settings")]);
+    d.set_default_response(Some("settings"));
+    d.set_close_response("close");
+    d.connect_response(Some("settings"), |_, _| open_settings());
+    d.present(Some(from));
+}
+
 /// The Extensions page: every extension of Zohara's own source. Read anew each time it is shown.
 fn build_extensions_page(cache: &Cache) -> gtk4::Widget {
     let scroll = gtk4::ScrolledWindow::new();
@@ -722,15 +745,11 @@ fn build_extensions_page(cache: &Cache) -> gtk4::Widget {
     top.append(&texts);
     let settings = gtk4::Button::with_label("Open Settings");
     settings.set_valign(gtk4::Align::Center);
-    settings.connect_clicked(|_| {
-        if let Ok(mut child) = std::process::Command::new("zohara-settings").args(["--page", "Apps"]).spawn() {
-            std::thread::spawn(move || child.wait());
-        }
-    });
+    settings.connect_clicked(|_| open_settings());
     top.append(&settings);
     page.append(&top);
 
-    let holder = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let holder = gtk4::Box::new(gtk4::Orientation::Vertical, 32);
     page.append(&holder);
     clamp.set_child(Some(&page));
     scroll.set_child(Some(&clamp));
@@ -755,7 +774,15 @@ fn build_extensions_page(cache: &Cache) -> gtk4::Widget {
                     none.set_description(Some("Your update channel does not have any. Check for updates in Settings, then look again."));
                     holder.append(&none);
                 } else {
-                    holder.append(&app_grid(&all, &cache));
+                    let (themes, programs): (Vec<_>, Vec<_>) =
+                        all.into_iter().partition(|a| crate::extensions::is_keyboard_theme(&a.package_name));
+                    if !programs.is_empty() {
+                        holder.append(&app_grid(&programs, &cache));
+                    }
+                    if !themes.is_empty() {
+                        let about = "Looks for the on-screen keyboard of Zohara's own desktop. Install one, then choose it in Settings.";
+                        holder.append(&section("Keyboard themes", about, themes, &cache, None));
+                    }
                 }
                 glib::ControlFlow::Break
             }
@@ -1093,7 +1120,7 @@ fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
 
 fn card_meta(app: &AppInfo) -> String {
     if crate::extensions::is_extension(&app.package_name) {
-        return "Extension".into();
+        return if crate::extensions::is_keyboard_theme(&app.package_name) { "Keyboard theme" } else { "Extension" }.into();
     }
     let src = match app.source {
         AppSource::Pacman => "Arch",
@@ -1699,6 +1726,7 @@ fn create_app_icon(icon_name: &str, app_id: &str, size: i32) -> gtk4::Image {
 
 fn icon_for(id: &str) -> &'static str {
     match id {
+        id if crate::extensions::is_extension(id) => "zohara-store-extension",
         "firefox" => "firefox",
         "chromium" => "chromium",
         "vscodium" => "vscodium",
@@ -1777,14 +1805,27 @@ mod tests {
         assert!(!pill("Extensions").is_visible());
         handle_request(Request::Page("extensions".into()));
         assert!(pill("Home").is_active(), "the page cannot be opened from outside either");
+        run_for(600);
+        picture("2-asked-while-off");
+        let said = window.visible_dialog().and_downcast::<adw::AlertDialog>().expect("it says why");
+        assert_eq!(said.heading().as_deref(), Some("Extensions are off"));
+        said.force_close();
+        run_for(600);
 
         switch(true);
         assert!(pill("Extensions").is_visible(), "it comes while the Store is open");
         pill("Extensions").set_active(true);
         run_for(800);
-        picture("2-on");
+        picture("3-on");
         let shown = |text: &str| all::<gtk4::Label>(&window).iter().any(|l| l.is_mapped() && l.text() == text);
-        assert!(shown("Touch controls") && !shown("Evil"));
+        assert!(shown("Touch controls") && shown("Stream chat") && !shown("Evil"));
+        assert!(shown("Keyboard themes") && shown("Truck art") && shown("Painted panels in the strong colours of the trucks on Karachi's roads"));
+        let get = || all::<gtk4::Button>(&window).iter().filter(|b| b.is_mapped() && b.label().as_deref() == Some("Get")).count();
+        assert_eq!(get(), 10, "each has a button to install it");
+        for s in all::<gtk4::ScrolledWindow>(&window).iter().filter(|s| s.is_mapped()) {
+            s.vadjustment().set_value(s.vadjustment().upper());
+        }
+        picture("4-themes");
 
         switch(false);
         assert!(!pill("Extensions").is_visible() && pill("Home").is_active(), "and goes, with its page");

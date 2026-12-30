@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <clipPath id="t"><rect x="10" y="10" width="108" height="108" rx="24"/></clipPath>
+  <g clip-path="url(#t)">
+  <rect x="10" y="10" width="108" height="108" fill="#000000"/>
+  <path d="M22 22H63A0 0 0 0 1 63 22V63A0 0 0 0 1 63 63H22A0 0 0 0 1 22 63V22A0 0 0 0 1 22 22Z" fill="#d9d6cf"/>
+  <path d="M35.5 34.1 H49.5 L35.5 50.9 H49.5" fill="none" stroke="#141414" stroke-width="2.5"/>
+  <path d="M65 22H106A0 0 0 0 1 106 22V63A0 0 0 0 1 106 63H65A0 0 0 0 1 65 63V22A0 0 0 0 1 65 22Z" fill="#1f1f1f"/>
+  <ellipse cx="85.5" cy="42.5" rx="7" ry="8.4" fill="none" stroke="#d9d6cf" stroke-width="2.5"/>
+  <path d="M22 65H63A0 0 0 0 1 63 65V106A0 0 0 0 1 63 106H22A0 0 0 0 1 22 106V65A0 0 0 0 1 22 65Z" fill="#d9d6cf"/>
+  <path d="M35.5 77.1 V93.9 M49.5 77.1 V93.9 M35.5 85.5 H49.5" fill="none" stroke="#141414" stroke-width="2.5"/>
+  <path d="M65 65H106A0 0 0 0 1 106 65V106A0 0 0 0 1 106 106H65A0 0 0 0 1 65 106V65A0 0 0 0 1 65 65Z" fill="#6d8fb3"/>
+  <path d="M78.5 93.9 L85.5 77.1 L92.5 93.9 M81.3 87.9 H89.7" fill="none" stroke="#0c0c0c" stroke-width="2.5"/>
+  </g>
+</svg>
