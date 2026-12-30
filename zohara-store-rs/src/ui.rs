@@ -131,6 +131,8 @@ pub fn build() -> gtk4::Widget {
     home_btn.set_active(true);
     let apps_btn = nav_pill("Apps", Some(&home_btn));
     let games_btn = nav_pill("Games", Some(&home_btn));
+    let extensions_btn = nav_pill("Extensions", Some(&home_btn));
+    extensions_btn.set_visible(crate::extensions::enabled());
     let library_btn = nav_pill("Library", Some(&home_btn));
     let updates_btn = nav_pill("Updates", Some(&home_btn));
     // "Updates (2)" while apps are installing or waiting their turn, so it shows from any page.
@@ -151,7 +153,7 @@ pub fn build() -> gtk4::Widget {
     }
     let nav = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
     nav.set_halign(gtk4::Align::Center);
-    for b in [&home_btn, &apps_btn, &games_btn, &library_btn, &updates_btn] {
+    for b in [&home_btn, &apps_btn, &games_btn, &extensions_btn, &library_btn, &updates_btn] {
         nav.append(b);
     }
     header.set_title_widget(Some(&nav));
@@ -205,10 +207,12 @@ pub fn build() -> gtk4::Widget {
     stack.add_named(&search_page.widget, Some("search"));
     stack.add_named(&build_library_page(&cache, &stack), Some("library"));
     stack.add_named(&crate::updates_ui::build_page(), Some("updates"));
+    stack.add_named(&build_extensions_page(&cache), Some("extensions"));
+    follow_extensions_switch(&extensions_btn, &home_btn);
 
     // The tab to return to when the search box is emptied.
     let last_tab = Rc::new(RefCell::new(String::from("home")));
-    for (btn, name) in [(&home_btn, "home"), (&apps_btn, "apps"), (&games_btn, "games"), (&library_btn, "library"), (&updates_btn, "updates")] {
+    for (btn, name) in [(&home_btn, "home"), (&apps_btn, "apps"), (&games_btn, "games"), (&extensions_btn, "extensions"), (&library_btn, "library"), (&updates_btn, "updates")] {
         let (s, last) = (stack.clone(), last_tab.clone());
         btn.connect_toggled(move |b| {
             if b.is_active() {
@@ -241,7 +245,9 @@ pub fn build() -> gtk4::Widget {
             if query.chars().count() < 2 {
                 return;
             }
-            let results = backend::search_catalog(&curated, &catalog.borrow(), &query, SEARCH_LIMIT);
+            let mut results = backend::search_catalog(&curated, &catalog.borrow(), &query, SEARCH_LIMIT);
+            // extensions have their own page; the program that runs them belongs to the switch in Settings
+            results.retain(|a| !crate::extensions::is_extension(&a.package_name) && a.package_name != "zohara-extensions");
             page.show(&query, results, &cache, ready.get());
             stack.set_visible_child_name("search");
 
@@ -325,12 +331,17 @@ pub fn build() -> gtk4::Widget {
     {
         let (stack_w, cache, catalog, ready, curated) = (stack.clone(), cache.clone(), catalog.clone(), catalog_ready.clone(), curated.clone());
         let (entry, toggle, updates_btn) = (search_entry.clone(), search_toggle.clone(), updates_btn.clone());
+        let extensions_btn = extensions_btn.clone();
         let handler: Rc<dyn Fn(Request)> = Rc::new(move |req: Request| {
             let from: gtk4::Widget = stack_w.clone().upcast();
             match req {
                 Request::Page(p) => {
                     if p == "updates" {
                         updates_btn.set_active(true);
+                    }
+                    if p == "extensions" && crate::extensions::enabled() {
+                        extensions_btn.set_visible(true);
+                        extensions_btn.set_active(true);
                     }
                 }
                 Request::AppStream(id) => open_by_id(from, catalog.clone(), ready.clone(), curated.clone(), cache.clone(), id, entry.clone(), toggle.clone(), 0),
@@ -662,6 +673,99 @@ fn confirm_appimage(from: gtk4::Widget, path: std::path::PathBuf, cache: Cache) 
     d.present(Some(&from));
 }
 
+// ── Extensions ────────────────────────────────────────────────────────────────
+
+/// The Extensions button is there while the switch in Settings is on, also when that changes while the Store is open.
+fn follow_extensions_switch(button: &gtk4::ToggleButton, home: &gtk4::ToggleButton) {
+    let Some(file) = crate::extensions::file() else { return };
+    let watch = gtk4::gio::File::for_path(file).monitor_file(gtk4::gio::FileMonitorFlags::WATCH_MOVES, gtk4::gio::Cancellable::NONE);
+    let Ok(watch) = watch else { return };
+    let (button, home) = (button.downgrade(), home.clone());
+    watch.connect_changed(move |_, _, _, _| {
+        let Some(button) = button.upgrade() else { return };
+        let on = crate::extensions::enabled();
+        if !on && button.is_active() {
+            home.set_active(true); // its page goes with it
+        }
+        button.set_visible(on);
+    });
+    // it watches for as long as it exists, and the window is there until the Store ends
+    std::mem::forget(watch);
+}
+
+/// The Extensions page: every extension of Zohara's own source. Read anew each time it is shown.
+fn build_extensions_page(cache: &Cache) -> gtk4::Widget {
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_vexpand(true);
+    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    let clamp = adw::Clamp::new();
+    clamp.set_maximum_size(1100);
+    clamp.set_tightening_threshold(900);
+    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+    page.set_margin_top(24);
+    page.set_margin_bottom(40);
+    page.set_margin_start(24);
+    page.set_margin_end(24);
+
+    let top = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    let texts = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    texts.set_hexpand(true);
+    let title = gtk4::Label::new(Some("Extensions"));
+    title.add_css_class("page-title");
+    title.set_xalign(0.0);
+    let sub = gtk4::Label::new(Some("Small programs that work on top of whatever you are using. A new one stays off until you turn it on in Settings."));
+    sub.add_css_class("section-sub");
+    sub.set_xalign(0.0);
+    sub.set_wrap(true);
+    texts.append(&title);
+    texts.append(&sub);
+    top.append(&texts);
+    let settings = gtk4::Button::with_label("Open Settings");
+    settings.set_valign(gtk4::Align::Center);
+    settings.connect_clicked(|_| {
+        if let Ok(mut child) = std::process::Command::new("zohara-settings").args(["--page", "Apps"]).spawn() {
+            std::thread::spawn(move || child.wait());
+        }
+    });
+    top.append(&settings);
+    page.append(&top);
+
+    let holder = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    page.append(&holder);
+    clamp.set_child(Some(&page));
+    scroll.set_child(Some(&clamp));
+
+    let cache = cache.clone();
+    scroll.connect_map(move |_| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::extensions::all());
+        });
+        let (holder, cache) = (holder.downgrade(), cache.clone());
+        glib::timeout_add_local(std::time::Duration::from_millis(60), move || match rx.try_recv() {
+            Ok(all) => {
+                let Some(holder) = holder.upgrade() else { return glib::ControlFlow::Break };
+                while let Some(old) = holder.first_child() {
+                    holder.remove(&old);
+                }
+                if all.is_empty() {
+                    let none = adw::StatusPage::new();
+                    none.set_icon_name(Some("zohara-store-extension"));
+                    none.set_title("No extensions yet");
+                    none.set_description(Some("Your update channel does not have any. Check for updates in Settings, then look again."));
+                    holder.append(&none);
+                } else {
+                    holder.append(&app_grid(&all, &cache));
+                }
+                glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+            Err(_) => glib::ControlFlow::Break,
+        });
+    });
+    scroll.upcast()
+}
+
 /// The Library tab: every app installed with the Store, each with its Remove button. Rebuilt whenever the tab is shown
 /// and whenever something is installed or removed.
 fn build_library_page(cache: &Cache, stack: &gtk4::Stack) -> gtk4::Widget {
@@ -988,6 +1092,9 @@ fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
 }
 
 fn card_meta(app: &AppInfo) -> String {
+    if crate::extensions::is_extension(&app.package_name) {
+        return "Extension".into();
+    }
     let src = match app.source {
         AppSource::Pacman => "Arch",
         AppSource::Flatpak => "Flathub",
@@ -1043,7 +1150,10 @@ fn show_details(from: &gtk4::Widget, app: &AppInfo, cache: &Cache) {
         ("Package", app.package_name.clone()),
         ("Category", app.category.label().to_string()),
     ];
-    for (k, v) in rows {
+    for (k, mut v) in rows {
+        if k == "Source" && crate::extensions::is_extension(&app.package_name) {
+            v = "Zohara's own software source".into();
+        }
         let r = adw::ActionRow::new();
         r.set_title(k);
         r.set_subtitle(&glib::markup_escape_text(&v));
@@ -1611,5 +1721,74 @@ fn icon_for(id: &str) -> &'static str {
         "htop" => "htop",
         "timeshift" => "timeshift",
         _ => "application-x-executable",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all<T: IsA<gtk4::Widget>>(root: &impl IsA<gtk4::Widget>) -> Vec<T> {
+        let (mut found, mut next) = (Vec::new(), root.as_ref().first_child());
+        while let Some(w) = next {
+            found.extend(w.clone().downcast::<T>().ok());
+            found.extend(all::<T>(&w));
+            next = w.next_sibling();
+        }
+        found
+    }
+
+    fn run_for(ms: u64) {
+        let done = Rc::new(Cell::new(false));
+        let d = done.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || d.set(true));
+        while !done.get() {
+            glib::MainContext::default().iteration(true);
+        }
+    }
+
+    fn picture(name: &str) {
+        run_for(900);
+        let Some(folder) = std::env::var_os("PICTURES") else { return };
+        let file = std::path::Path::new(&folder).join(format!("{name}.png"));
+        let _ = std::process::Command::new("import").args(["-window", "root"]).arg(file).status();
+    }
+
+    /// The Extensions button follows the switch in Settings while the Store is open. scripts/store-extensions-test.sh prepares for it.
+    #[test]
+    #[ignore = "needs a screen and scripts/store-extensions-test.sh"]
+    fn live_extensions_button() {
+        adw::init().unwrap();
+        let file = crate::extensions::file().unwrap();
+        let switch = |on: bool| {
+            // as Settings writes it
+            let new = file.with_extension("new");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&new, format!("{{\"format\":1,\"enabled\":{on}}}")).unwrap();
+            std::fs::rename(&new, &file).unwrap();
+            run_for(1500);
+        };
+        switch(false);
+        let window = adw::ApplicationWindow::builder().default_width(1100).default_height(750).content(&build()).build();
+        window.present();
+        run_for(1500);
+        let pill = |name: &str| all::<gtk4::ToggleButton>(&window).into_iter().find(|b| b.label().as_deref() == Some(name)).unwrap();
+        picture("1-off");
+        assert!(!pill("Extensions").is_visible());
+        handle_request(Request::Page("extensions".into()));
+        assert!(pill("Home").is_active(), "the page cannot be opened from outside either");
+
+        switch(true);
+        assert!(pill("Extensions").is_visible(), "it comes while the Store is open");
+        pill("Extensions").set_active(true);
+        run_for(800);
+        picture("2-on");
+        let shown = |text: &str| all::<gtk4::Label>(&window).iter().any(|l| l.is_mapped() && l.text() == text);
+        assert!(shown("Touch controls") && !shown("Evil"));
+
+        switch(false);
+        assert!(!pill("Extensions").is_visible() && pill("Home").is_active(), "and goes, with its page");
+        handle_request(Request::Page("extensions".into()));
+        assert!(pill("Home").is_active());
     }
 }
