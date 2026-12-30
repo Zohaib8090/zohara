@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    /// `--page updates`
+    /// `--page updates` or `--page extensions`
     Page(String),
     /// An app id from an `appstream:` link.
     AppStream(String),

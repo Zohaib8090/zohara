@@ -1,0 +1,43 @@
+name: Test Zohara Store
+
+# Runs the Store's tests on a branch before it goes to master. It builds no package and publishes nothing: build-store.yml does that, on master.
+
+on:
+  push:
+    branches-ignore: [master, beta]
+    paths:
+      - 'zohara-store-rs/**'
+      - 'scripts/store-extensions-test.sh'
+      - '.github/workflows/test-store.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  test:
+    name: The Store
+    runs-on: ubuntu-latest
+    container:
+      image: mirror.gcr.io/library/archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Arch
+        run: |
+          D=$(curl -fsSL https://raw.githubusercontent.com/Zohaib8090/zohara-pipeline/main/manifest.json | sed -n 's/.*"approved_date": *"\([0-9/]*\)".*/\1/p')
+          [ -n "$D" ] || { echo "::error::could not read approved_date from zohara-pipeline"; exit 1; }
+          echo "Server = https://archive.archlinux.org/repos/$D/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          pacman -Syuu --noconfirm --needed base-devel git rust gtk4 libadwaita dbus pkgconf xorg-server-xvfb imagemagick ttf-dejavu adwaita-icon-theme
+      - run: cd zohara-store-rs && cargo test --locked
+      - name: The Extensions button on a screen
+        if: ${{ !cancelled() }}
+        run: bash scripts/store-extensions-test.sh pictures
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-store
+          path: pictures
+          if-no-files-found: warn

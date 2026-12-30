@@ -5,6 +5,7 @@ pub mod community_updates;
 pub mod backend;
 pub mod buildbudget;
 pub mod downloads;
+pub mod extensions;
 pub mod library;
 pub mod pacman_updates;
 pub mod requests;

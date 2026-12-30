@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <clipPath id="t"><rect x="10" y="10" width="108" height="108" rx="24"/></clipPath>
+  <g clip-path="url(#t)">
+  <rect x="10" y="10" width="108" height="108" fill="#1d2622"/>
+  <path d="M41 22H41A19 19 0 0 1 60 41V41A19 19 0 0 1 41 60H41A19 19 0 0 1 22 41V41A19 19 0 0 1 41 22Z" fill="#0f100f" stroke="#a39a84" stroke-width="2"/>
+  <path d="M34 32.6 H48 L34 49.4 H48" fill="none" stroke="#ece3cd" stroke-width="3.5"/>
+  <path d="M87 22H87A19 19 0 0 1 106 41V41A19 19 0 0 1 87 60H87A19 19 0 0 1 68 41V41A19 19 0 0 1 87 22Z" fill="#0f100f" stroke="#a39a84" stroke-width="2"/>
+  <ellipse cx="87" cy="41" rx="7" ry="8.4" fill="none" stroke="#ece3cd" stroke-width="3.5"/>
+  <path d="M41 68H41A19 19 0 0 1 60 87V87A19 19 0 0 1 41 106H41A19 19 0 0 1 22 87V87A19 19 0 0 1 41 68Z" fill="#0f100f" stroke="#a39a84" stroke-width="2"/>
+  <path d="M34 78.6 V95.4 M48 78.6 V95.4 M34 87 H48" fill="none" stroke="#ece3cd" stroke-width="3.5"/>
+  <path d="M87 68H87A19 19 0 0 1 106 87V87A19 19 0 0 1 87 106H87A19 19 0 0 1 68 87V87A19 19 0 0 1 87 68Z" fill="#8c2f24" stroke="#a39a84" stroke-width="2"/>
+  <path d="M80 95.4 L87 78.6 L94 95.4 M82.8 89.4 H91.2" fill="none" stroke="#fbf3df" stroke-width="3.5"/>
+  </g>
+</svg>
