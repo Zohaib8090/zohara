@@ -804,9 +804,9 @@ fn say_what_is_left(from: &gtk4::Widget, app: &AppInfo) {
         State::AllOff => "Zohara Extensions as a whole is switched off, so turn that on first. ",
     };
     let (title, then) = if is_theme {
-        ("isn't in use yet", "Choose it in Settings, under Keyboard theme.")
+        ("it isn't in use yet", "Choose it in Settings, under Keyboard theme.")
     } else {
-        ("is still off", "Turn it on in Settings when you want to use it.")
+        ("it's still off", "Turn it on in Settings when you want to use it.")
     };
     let d = adw::AlertDialog::new(Some(&format!("{} is installed, but {title}", app.name)), Some(&format!("{first}{then}")));
     d.add_responses(&[("later", "Later"), ("settings", "Open Settings")]);
@@ -2058,7 +2058,7 @@ mod tests {
         assert_eq!(lines("installed"), "-S --noconfirm --needed -- zohara-alpha/zohara-extension-touch-controls\n");
         assert_eq!(choice("os.zohara.touch-controls"), serde_json::json!({"on": false, "allow": ["keys", "overlay"], "asked": ["keys", "overlay", "pointer"]}));
         // and then what is left to do
-        assert_eq!(dialog().unwrap().heading().as_deref(), Some("Touch controls is installed, but is still off"));
+        assert_eq!(dialog().unwrap().heading().as_deref(), Some("Touch controls is installed, but it's still off"));
         picture("7-installed-still-off");
         answer("settings");
         assert_eq!(lines("settings"), "--page Extensions/os.zohara.touch-controls\n");
@@ -2071,7 +2071,7 @@ mod tests {
         // a theme asks for nothing, so there is no question
         press("Truck art");
         run_for(800);
-        assert_eq!(dialog().unwrap().heading().as_deref(), Some("Truck art is installed, but isn't in use yet"));
+        assert_eq!(dialog().unwrap().heading().as_deref(), Some("Truck art is installed, but it isn't in use yet"));
         picture("8-theme-installed");
         answer("settings");
         assert!(lines("settings").ends_with("--page Extensions/os.zohara.keyboard-truck-art\n") && says("Truck art", "Installed, not in use"));
