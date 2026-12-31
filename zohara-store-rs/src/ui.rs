@@ -692,14 +692,156 @@ fn follow_extensions_switch(button: &gtk4::ToggleButton, home: &gtk4::ToggleButt
             home.set_active(true); // its page goes with it
         }
         button.set_visible(on);
+        show_states();
     });
     // it watches for as long as it exists, and the window is there until the Store ends
     std::mem::forget(watch);
 }
 
-fn open_settings() {
-    if let Ok(mut child) = std::process::Command::new("zohara-settings").args(["--page", "Apps"]).spawn() {
+/// Settings, on the list of extensions, at the one of `package` if there is one.
+fn open_settings(package: Option<&str>) {
+    let page = package.map_or("Extensions".to_string(), |p| format!("Extensions/{}", crate::extensions::id(p)));
+    if let Ok(mut child) = std::process::Command::new("zohara-settings").args(["--page", &page]).spawn() {
         std::thread::spawn(move || child.wait());
+    }
+}
+
+/// What the person said yes to in the window before the installation.
+#[derive(Clone)]
+struct Agreed {
+    offer: crate::extensions::Offer,
+    allow: Vec<String>,
+}
+
+fn permission_rows(all: &[crate::extensions::Permission], hosts: &[String], optional: bool) -> (gtk4::ListBox, Vec<(String, adw::SwitchRow)>) {
+    let list = gtk4::ListBox::new();
+    list.set_selection_mode(gtk4::SelectionMode::None);
+    list.add_css_class("boxed-list");
+    let mut switches = Vec::new();
+    for p in all {
+        let explain = match p.id.as_str() {
+            "network" => format!("{}. The servers: {}", p.explain, hosts.join(", ")),
+            _ => p.explain.clone(),
+        };
+        let row: adw::ActionRow = if optional {
+            let row = adw::SwitchRow::new();
+            row.set_active(true);
+            switches.push((p.id.clone(), row.clone()));
+            row.upcast()
+        } else {
+            adw::ActionRow::new()
+        };
+        row.set_title(&glib::markup_escape_text(&p.title));
+        row.set_subtitle(&glib::markup_escape_text(&explain));
+        list.append(&row);
+    }
+    (list, switches)
+}
+
+/// The window before the password: what the extension may do once it is on. `go` runs on Install, and nothing at all happens on Cancel. One that
+/// asks for nothing is not worth a question.
+fn ask_permissions(from: &gtk4::Widget, app: &AppInfo, offer: crate::extensions::Offer, go: impl Fn(Agreed) + 'static) {
+    let Some(declared) = offer.declared.clone() else {
+        show_error(from, &format!("{} wasn't installed", app.name), "Its package doesn't say which permissions it needs. Install the updates in Settings, then try again.");
+        return;
+    };
+    let words = crate::extensions::describe(&declared.needs).and_then(|needs| Ok((needs, crate::extensions::describe(&declared.optional)?)));
+    let (needs, optional) = match words {
+        Ok(words) => words,
+        Err(unknown) => {
+            let why = format!("It asks for a permission that this computer doesn't know yet (“{unknown}”). Install the updates in Settings, then try again.");
+            show_error(from, &format!("{} wasn't installed", app.name), &why);
+            return;
+        }
+    };
+    if needs.is_empty() && optional.is_empty() {
+        go(Agreed { offer, allow: Vec::new() });
+        return;
+    }
+    let d = adw::AlertDialog::new(Some(&format!("Install {}?", app.name)), None);
+    let all = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    let mut switches = Vec::new();
+    for (title, permissions, is_optional) in [("It needs these permissions", &needs, false), ("It can do without these", &optional, true)] {
+        if permissions.is_empty() {
+            continue;
+        }
+        let heading = gtk4::Label::new(Some(title));
+        heading.add_css_class("heading");
+        heading.set_xalign(0.0);
+        heading.set_margin_top(6);
+        all.append(&heading);
+        let (list, some) = permission_rows(permissions, &declared.hosts, is_optional);
+        all.append(&list);
+        switches.extend(some);
+    }
+    let after = gtk4::Label::new(Some("It stays off until you turn it on in Settings, where you can change these at any time."));
+    after.add_css_class("dim-label");
+    after.set_xalign(0.0);
+    after.set_wrap(true);
+    after.set_margin_top(6);
+    all.append(&after);
+    d.set_extra_child(Some(&all));
+    d.add_responses(&[("cancel", "Cancel"), ("install", "Install")]);
+    d.set_response_appearance("install", adw::ResponseAppearance::Suggested);
+    d.set_prefer_wide_layout(true);
+    d.set_default_response(Some("cancel"));
+    d.set_close_response("cancel");
+    d.connect_response(Some("install"), move |_, _| {
+        let mut allow = declared.needs.clone();
+        allow.extend(switches.iter().filter(|(_, row)| row.is_active()).map(|(id, _)| id.clone()));
+        go(Agreed { offer: offer.clone(), allow });
+    });
+    d.present(Some(from));
+}
+
+/// Installing never turns one on, so this says what is left to do, and leads there.
+fn say_what_is_left(from: &gtk4::Widget, app: &AppInfo) {
+    use crate::extensions::State;
+    let is_theme = crate::extensions::is_keyboard_theme(&app.package_name);
+    let first = match crate::extensions::state(&app.package_name) {
+        State::On => return,
+        State::Off => "",
+        State::AllOff => "Zohara Extensions as a whole is switched off, so turn that on first. ",
+    };
+    let (title, then) = if is_theme {
+        ("it isn't in use yet", "Choose it in Settings, under Keyboard theme.")
+    } else {
+        ("it's still off", "Turn it on in Settings when you want to use it.")
+    };
+    let d = adw::AlertDialog::new(Some(&format!("{} is installed, but {title}", app.name)), Some(&format!("{first}{then}")));
+    d.add_responses(&[("later", "Later"), ("settings", "Open Settings")]);
+    d.set_response_appearance("settings", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("settings"));
+    d.set_close_response("later");
+    let package = app.package_name.clone();
+    d.connect_response(Some("settings"), move |_, _| open_settings(Some(&package)));
+    d.present(Some(from));
+}
+
+thread_local! {
+    /// The lines on cards that say whether an extension is on.
+    static STATES: RefCell<Vec<(glib::WeakRef<gtk4::Label>, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Settings writes the same file while the Store is open.
+fn show_states() {
+    STATES.with_borrow_mut(|all| {
+        all.retain(|(label, package)| label.upgrade().map(|l| l.set_text(&extension_meta(package))).is_some());
+    });
+}
+
+fn extension_meta(package: &str) -> String {
+    use crate::extensions::State;
+    let is_theme = crate::extensions::is_keyboard_theme(package);
+    let what = if is_theme { "Keyboard theme" } else { "Extension" };
+    if !crate::extensions::is_installed(package) {
+        return what.into();
+    }
+    match (crate::extensions::state(package), is_theme) {
+        (State::On, true) => "In use".into(),
+        (State::On, false) => "On".into(),
+        (_, true) => "Installed, not in use".into(),
+        (_, false) => "Installed, still off".into(),
     }
 }
 
@@ -712,7 +854,7 @@ fn say_extensions_are_off(from: &impl IsA<gtk4::Widget>) {
     d.add_responses(&[("close", "Close"), ("settings", "Open Settings")]);
     d.set_default_response(Some("settings"));
     d.set_close_response("close");
-    d.connect_response(Some("settings"), |_, _| open_settings());
+    d.connect_response(Some("settings"), |_, _| open_settings(None));
     d.present(Some(from));
 }
 
@@ -745,7 +887,7 @@ fn build_extensions_page(cache: &Cache) -> gtk4::Widget {
     top.append(&texts);
     let settings = gtk4::Button::with_label("Open Settings");
     settings.set_valign(gtk4::Align::Center);
-    settings.connect_clicked(|_| open_settings());
+    settings.connect_clicked(|_| open_settings(None));
     top.append(&settings);
     page.append(&top);
 
@@ -1100,6 +1242,9 @@ fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
     meta.set_hexpand(true);
     meta.set_xalign(0.0);
     foot.append(&meta);
+    if crate::extensions::is_extension(&app.package_name) {
+        STATES.with_borrow_mut(|all| all.push((meta.downgrade(), app.package_name.clone())));
+    }
     let inst = installer(app, cache);
     foot.append(&inst.button);
     col.append(&foot);
@@ -1120,7 +1265,7 @@ fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
 
 fn card_meta(app: &AppInfo) -> String {
     if crate::extensions::is_extension(&app.package_name) {
-        return if crate::extensions::is_keyboard_theme(&app.package_name) { "Keyboard theme" } else { "Extension" }.into();
+        return extension_meta(&app.package_name);
     }
     let src = match app.source {
         AppSource::Pacman => "Arch",
@@ -1172,11 +1317,22 @@ fn show_details(from: &gtk4::Widget, app: &AppInfo, cache: &Cache) {
     bx.append(&desc);
 
     let info = adw::PreferencesGroup::new();
-    let rows: [(&str, String); 3] = [
+    let mut rows: Vec<(&str, String)> = vec![
         ("Source", match app.source { AppSource::Pacman => "Arch Linux software sources".into(), AppSource::Flatpak => "Flathub".into(), AppSource::Aur => "AUR: built on your computer from a community script, not reviewed by Zohara".into(), AppSource::AppImage => "AppImage: a single file kept in your own folder, not checked by Zohara".into() }),
         ("Package", app.package_name.clone()),
         ("Category", app.category.label().to_string()),
     ];
+    if let Some(d) = crate::extensions::seen(&app.package_name) {
+        let titles = |ids: &[String]| match crate::extensions::describe(ids) {
+            Ok(all) => all.into_iter().map(|p| p.title).collect::<Vec<_>>().join(", "),
+            Err(_) => ids.join(", "),
+        };
+        let mut all = if d.needs.is_empty() { "None".to_string() } else { titles(&d.needs) };
+        if !d.optional.is_empty() {
+            all = format!("{all}. If you like, also: {}", titles(&d.optional));
+        }
+        rows.insert(0, ("Permissions", all));
+    }
     for (k, mut v) in rows {
         if k == "Source" && crate::extensions::is_extension(&app.package_name) {
             v = "Zohara's own software source".into();
@@ -1270,6 +1426,9 @@ fn installer(app: &AppInfo, cache: &Cache) -> Installer {
     let (job_w, cache_w, app_w) = (job.clone(), cache.clone(), app.clone());
     let (app, cache) = (app.clone(), cache.clone());
     let (status2, text2, bar2) = (status.clone(), text.clone(), bar.clone());
+    // For an extension: what was agreed to, and where it comes from. Retry does not ask again.
+    let agreed: Rc<RefCell<Option<Agreed>>> = Rc::default();
+    let agreed_w = agreed.clone();
     let run: Rc<dyn Fn(&gtk4::Button)> = Rc::new(move |b: &gtk4::Button| {
         let removing = match job.get() {
             Job::Working => return,
@@ -1294,7 +1453,9 @@ fn installer(app: &AppInfo, cache: &Cache) -> Installer {
 
         let (tx, rx) = std::sync::mpsc::channel();
         let a = app.clone();
-        std::thread::spawn(move || backend::run_job(&a.source, &a.package_name, removing, &tx));
+        let agreed = agreed.borrow().clone().filter(|_| !removing);
+        let source = agreed.as_ref().map(|a| a.offer.source.clone());
+        std::thread::spawn(move || backend::run_job(&a.source, &a.package_name, source.as_deref(), removing, &tx));
 
         let (b, job, app, cache) = (b.clone(), job.clone(), app.clone(), cache.clone());
         let (status, text, bar) = (status2.clone(), text2.clone(), bar2.clone());
@@ -1323,6 +1484,15 @@ fn installer(app: &AppInfo, cache: &Cache) -> Installer {
                         b.set_sensitive(true);
                         status.set_visible(false);
                         cache.set_installed(&app.source, &app.package_name, !removing);
+                        if crate::extensions::is_extension(&app.package_name) {
+                            if let Some(Agreed { offer, allow }) = &agreed {
+                                crate::extensions::agree(&app.package_name, &offer.declared.clone().unwrap_or_default(), allow);
+                                say_what_is_left(b.upcast_ref(), &app);
+                            } else if removing {
+                                crate::extensions::forget(&app.package_name);
+                            }
+                            show_states();
+                        }
                         return glib::ControlFlow::Break;
                     }
                     Ok(backend::Event::Done(Err(why))) => {
@@ -1367,6 +1537,31 @@ fn installer(app: &AppInfo, cache: &Cache) -> Installer {
             }
             let (run, b2) = (run.clone(), b.clone());
             confirm_aur(b.upcast_ref(), &app_w, move || run(&b2));
+        } else if crate::extensions::is_extension(&app_w.package_name) && !removing && !(agreed_w.borrow().is_some() && matches!(job_w.get(), Job::Failed { .. })) {
+            // what it asks for is in the package lists here: this needs no download
+            let (tx, rx) = std::sync::mpsc::channel();
+            let package = app_w.package_name.clone();
+            std::thread::spawn(move || tx.send(crate::extensions::offer(&package)));
+            b.set_sensitive(false);
+            let (b, run, app, agreed) = (b.clone(), run.clone(), app_w.clone(), agreed_w.clone());
+            glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+                let offer = match rx.try_recv() {
+                    Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                    found => found.ok().flatten(),
+                };
+                b.set_sensitive(true);
+                match offer {
+                    Some(offer) => {
+                        let (run, b2, agreed) = (run.clone(), b.clone(), agreed.clone());
+                        ask_permissions(b.upcast_ref(), &app, offer, move |yes| {
+                            agreed.replace(Some(yes));
+                            run(&b2);
+                        });
+                    }
+                    None => show_error(b.upcast_ref(), &format!("{} wasn't installed", app.name), "Zohara's software sources don't have it right now."),
+                }
+                glib::ControlFlow::Break
+            });
         } else {
             run(b);
         }
@@ -1827,7 +2022,67 @@ mod tests {
         }
         picture("4-themes");
 
+        let card = |name: &str| {
+            let cards = all::<gtk4::Box>(&window).into_iter().filter(|c| c.is_mapped() && c.has_css_class("app-card"));
+            cards.into_iter().find(|c| all::<gtk4::Label>(c).iter().any(|l| l.text() == name)).unwrap_or_else(|| panic!("no card {name}"))
+        };
+        let press = |name: &str| {
+            all::<gtk4::Button>(&card(name)).remove(0).emit_clicked();
+            run_for(1200);
+        };
+        let dialog = || window.visible_dialog().and_downcast::<adw::AlertDialog>();
+        let answer = |with: &str| {
+            let d = dialog().expect("a window");
+            d.emit_by_name_with_details::<()>("response", glib::Quark::from_str(with), &[&with]);
+            d.force_close();
+            run_for(1500);
+        };
+        let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+        let lines = |name: &str| std::fs::read_to_string(home.join(name)).unwrap_or_default();
+        let choice = |id: &str| -> serde_json::Value {
+            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&file).unwrap()).unwrap()["extensions"][id].clone()
+        };
+
+        // what it asks for comes before anything is installed, and Cancel installs nothing
+        press("Stream chat");
+        assert_eq!(dialog().unwrap().heading().as_deref(), Some("Install Stream chat?"));
+        picture("5-stream-chat-asks");
+        answer("cancel");
+        press("Touch controls");
+        picture("6-touch-controls-asks");
+        assert_eq!(lines("installed"), "");
+        let optional = all::<adw::SwitchRow>(&dialog().unwrap());
+        assert_eq!((optional.len(), optional[0].title().as_str()), (1, "Move the pointer and click"));
+        optional[0].set_active(false);
+        answer("install");
+        assert_eq!(lines("installed"), "-S --noconfirm --needed -- zohara-alpha/zohara-extension-touch-controls\n");
+        assert_eq!(choice("os.zohara.touch-controls"), serde_json::json!({"on": false, "allow": ["keys", "overlay"], "asked": ["keys", "overlay", "pointer"]}));
+        // and then what is left to do
+        assert_eq!(dialog().unwrap().heading().as_deref(), Some("Touch controls is installed, but it's still off"));
+        picture("7-installed-still-off");
+        answer("settings");
+        assert_eq!(lines("settings"), "--page Extensions/os.zohara.touch-controls\n");
+        let says = |name: &str, text: &str| all::<gtk4::Label>(&card(name)).iter().any(|l| l.text() == text);
+        assert!(says("Touch controls", "Installed, still off"));
+        std::fs::write(&file, r#"{"format":1,"enabled":true,"extensions":{"os.zohara.touch-controls":{"on":true}}}"#).unwrap();
+        run_for(1500);
+        assert!(says("Touch controls", "On"), "it follows what Settings writes");
+
+        // a theme asks for nothing, so there is no question
+        press("Truck art");
+        run_for(800);
+        assert_eq!(dialog().unwrap().heading().as_deref(), Some("Truck art is installed, but it isn't in use yet"));
+        picture("8-theme-installed");
+        answer("settings");
+        assert!(lines("settings").ends_with("--page Extensions/os.zohara.keyboard-truck-art\n") && says("Truck art", "Installed, not in use"));
+
         switch(false);
+        let theme = crate::extensions::all().into_iter().find(|a| a.name == "Truck art").unwrap();
+        say_what_is_left(window.upcast_ref(), &theme);
+        run_for(600);
+        assert!(dialog().unwrap().body().starts_with("Zohara Extensions as a whole is switched off"));
+        picture("9-all-off");
+        answer("later");
         assert!(!pill("Extensions").is_visible() && pill("Home").is_active(), "and goes, with its page");
         handle_request(Request::Page("extensions".into()));
         assert!(pill("Home").is_active());

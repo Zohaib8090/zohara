@@ -478,17 +478,21 @@ pub fn aur_failure(stderr: &str) -> String {
     }
 }
 
-/// Installs (`remove == false`) or removes an app, sending progress to `tx`, and finishes with `Event::Done`.
-pub fn run_job(source: &AppSource, package_name: &str, remove: bool, tx: &std::sync::mpsc::Sender<Event>) {
+/// Installs (`remove == false`) or removes an app, sending progress to `tx`, and finishes with `Event::Done`. `from` is the software source that
+/// a package has to come from: another one can have a package of the same name.
+pub fn run_job(source: &AppSource, package_name: &str, from: Option<&str>, remove: bool, tx: &std::sync::mpsc::Sender<Event>) {
     let _guard = PACKAGE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     // A name that is not plain (or starts with `-`) never reaches pacman or flatpak.
-    if !crate::updates::safe_name(package_name) {
+    // An extension comes from a source of Zohara's own, or not at all.
+    let is_right = from.map_or(!crate::extensions::is_extension(package_name) || remove, crate::extensions::is_ours);
+    if !crate::updates::safe_name(package_name) || !is_right {
         let _ = tx.send(Event::Done(Err("That app name looked wrong, so nothing was changed.".to_string())));
         return;
     }
     let _ = tx.send(Event::Progress(Progress { fraction: None, text: "Starting…".into() }));
+    let target = from.map_or_else(|| package_name.to_string(), |from| format!("{from}/{package_name}"));
     let res = match (source, remove) {
-        (AppSource::Pacman, false) => pacman_admin(&["-S", "--noconfirm", "--needed", "--", package_name], false, tx),
+        (AppSource::Pacman, false) => pacman_admin(&["-S", "--noconfirm", "--needed", "--", &target], false, tx),
         (AppSource::Pacman | AppSource::Aur, true) => pacman_admin(&["-Rs", "--noconfirm", "--", package_name], true, tx),
         (AppSource::Aur, false) => aur_install(package_name, tx),
         (AppSource::AppImage, true) => crate::appimage::uninstall(package_name, &crate::appimage::Dirs::for_user()),
