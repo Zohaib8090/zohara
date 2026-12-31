@@ -38,6 +38,9 @@ package() {
   install -Dm755 "$startdir/target/release/zohara-store" "$pkgdir/usr/bin/zohara-store"
   install -Dm644 "$startdir/data/zohara-store.desktop" "$pkgdir/usr/share/applications/zohara-store.desktop"
   install -Dm644 "$startdir/data/zohara-store.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/zohara-store.svg"
+  # The icons of apps whose card shows before they are installed. Own names, so they never clash with the apps' own files.
+  install -Dm644 "$startdir/data/zohara-store-calendar.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/zohara-store-calendar.svg"
+  install -Dm644 "$startdir/data/zohara-store-terminal.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/zohara-store-terminal.svg"
   install -Dm644 "$startdir/data/zohara-store-check-updates.service" "$pkgdir/usr/lib/systemd/user/zohara-store-check-updates.service"
   install -Dm644 "$startdir/data/zohara-store-check-updates.timer" "$pkgdir/usr/lib/systemd/user/zohara-store-check-updates.timer"
   install -Dm644 "$startdir/data/zohara-store-extension.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/zohara-store-extension.svg"

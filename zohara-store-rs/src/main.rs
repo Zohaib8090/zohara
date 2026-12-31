@@ -7,6 +7,7 @@ pub mod buildbudget;
 pub mod downloads;
 pub mod extensions;
 pub mod library;
+pub mod own_apps;
 pub mod pacman_updates;
 pub mod requests;
 pub mod ui;

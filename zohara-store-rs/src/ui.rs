@@ -1087,6 +1087,7 @@ fn build_home_page(cache: &Cache, go_apps: Rc<dyn Fn()>, go_games: Rc<dyn Fn()>)
         cache,
         Some(go_apps.clone()),
     ));
+    page.append(&own_apps_section(cache));
     page.append(&section("Top games", "Free games to try", top_games(), cache, Some(go_games)));
     page.append(&section("For developers", "Editors, version control and tools", dev_apps(), cache, Some(go_apps)));
 
@@ -1178,6 +1179,32 @@ fn section(title: &str, subtitle: &str, apps: Vec<AppInfo>, cache: &Cache, see_a
     sec.upcast()
 }
 
+/// Zohara's own apps. Filled in once pacman has said which ones this computer can have; the window does not wait for that.
+fn own_apps_section(cache: &Cache) -> gtk4::Widget {
+    let sec = section(crate::own_apps::TITLE, crate::own_apps::SUBTITLE, Vec::new(), cache, None);
+    sec.set_visible(false);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::own_apps::offered());
+    });
+    let (cache, weak) = (cache.clone(), sec.downgrade());
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || match rx.try_recv() {
+        Ok(offered) => {
+            let grid = weak.upgrade().and_then(|s| s.last_child()).and_downcast::<gtk4::FlowBox>();
+            if let (Some(sec), Some(grid)) = (weak.upgrade(), grid) {
+                for (app, state) in crate::own_apps::shelf(offered.as_ref(), |p| cache.is_installed(&AppSource::Pacman, p)) {
+                    grid.append(&card(&app, &cache, state.reason()));
+                }
+                sec.set_visible(true);
+            }
+            glib::ControlFlow::Break
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Err(_) => glib::ControlFlow::Break,
+    });
+    sec
+}
+
 // ── Cards ─────────────────────────────────────────────────────────────────────
 
 fn app_grid(apps: &[AppInfo], cache: &Cache) -> gtk4::FlowBox {
@@ -1198,10 +1225,17 @@ fn app_grid(apps: &[AppInfo], cache: &Cache) -> gtk4::FlowBox {
 /// One app: icon, name, publisher, a two-line description, rating and the Get/Remove button. Clicking anywhere else
 /// on the card opens the details dialog.
 fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
+    card(app, cache, None)
+}
+
+/// `missing`: why the app cannot be installed yet. The card then says so next to a button that is off, and has no details.
+fn card(app: &AppInfo, cache: &Cache, missing: Option<&str>) -> gtk4::Widget {
     let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
     card.add_css_class("app-card");
     card.set_widget_name(app.category.label()); // read by the category chips on the Apps page
-    card.set_cursor_from_name(Some("pointer"));
+    if missing.is_none() {
+        card.set_cursor_from_name(Some("pointer"));
+    }
 
     let icon = create_app_icon(&app.icon_name, &app.id, 56);
     icon.set_valign(gtk4::Align::Start);
@@ -1237,13 +1271,24 @@ fn app_card(app: &AppInfo, cache: &Cache) -> gtk4::Widget {
 
     let foot = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     foot.set_margin_top(8);
-    let meta = gtk4::Label::new(Some(&card_meta(app)));
+    let meta = gtk4::Label::new(Some(missing.unwrap_or(&card_meta(app))));
     meta.add_css_class("card-meta");
+    meta.set_wrap(missing.is_some());
     meta.set_hexpand(true);
     meta.set_xalign(0.0);
     foot.append(&meta);
     if crate::extensions::is_extension(&app.package_name) {
         STATES.with_borrow_mut(|all| all.push((meta.downgrade(), app.package_name.clone())));
+    }
+    if missing.is_some() {
+        let off = gtk4::Button::with_label("Get");
+        off.add_css_class("card-btn");
+        off.set_valign(gtk4::Align::Center);
+        off.set_sensitive(false);
+        foot.append(&off);
+        col.append(&foot);
+        card.append(&col);
+        return card.upcast();
     }
     let inst = installer(app, cache);
     foot.append(&inst.button);
@@ -1268,6 +1313,7 @@ fn card_meta(app: &AppInfo) -> String {
         return extension_meta(&app.package_name);
     }
     let src = match app.source {
+        AppSource::Pacman if crate::own_apps::is_own(&app.package_name) => "", // the publisher line says it already
         AppSource::Pacman => "Arch",
         AppSource::Flatpak => "Flathub",
         AppSource::Aur => "AUR",
@@ -1318,7 +1364,7 @@ fn show_details(from: &gtk4::Widget, app: &AppInfo, cache: &Cache) {
 
     let info = adw::PreferencesGroup::new();
     let mut rows: Vec<(&str, String)> = vec![
-        ("Source", match app.source { AppSource::Pacman => "Arch Linux software sources".into(), AppSource::Flatpak => "Flathub".into(), AppSource::Aur => "AUR: built on your computer from a community script, not reviewed by Zohara".into(), AppSource::AppImage => "AppImage: a single file kept in your own folder, not checked by Zohara".into() }),
+        ("Source", match app.source { AppSource::Pacman if crate::own_apps::is_own(&app.package_name) => "Zohara's own software source".into(), AppSource::Pacman => "Arch Linux software sources".into(), AppSource::Flatpak => "Flathub".into(), AppSource::Aur => "AUR: built on your computer from a community script, not reviewed by Zohara".into(), AppSource::AppImage => "AppImage: a single file kept in your own folder, not checked by Zohara".into() }),
         ("Package", app.package_name.clone()),
         ("Category", app.category.label().to_string()),
     ];
@@ -2086,5 +2132,51 @@ mod tests {
         assert!(!pill("Extensions").is_visible() && pill("Home").is_active(), "and goes, with its page");
         handle_request(Request::Page("extensions".into()));
         assert!(pill("Home").is_active());
+    }
+
+    /// "Zohara apps" on Home with the real channel ($CHANNEL), and on alpha the Terminal installed and removed with its button.
+    /// scripts/store-own-apps-test.sh prepares for it.
+    #[test]
+    #[ignore = "installs a package; needs a screen and scripts/store-own-apps-test.sh"]
+    fn live_own_apps_section() {
+        adw::init().unwrap();
+        let channel = std::env::var("CHANNEL").unwrap();
+        let window = adw::ApplicationWindow::builder().default_width(1100).default_height(750).content(&build()).build();
+        window.present();
+        run_for(4000);
+        let label = |text: &str| all::<gtk4::Label>(&window).into_iter().find(|l| l.is_mapped() && l.text() == text);
+        let title = label(crate::own_apps::TITLE).expect("the section is on Home");
+        for s in all::<gtk4::ScrolledWindow>(&window).iter().filter(|s| s.is_mapped() && title.is_ancestor(*s)) {
+            let y = title.compute_point(s, &gtk4::graphene::Point::new(0.0, 0.0)).unwrap().y();
+            s.vadjustment().set_value(s.vadjustment().value() + f64::from(y) - 40.0);
+        }
+        picture(&format!("own-apps-{channel}"));
+        let card = || {
+            let cards = all::<gtk4::Box>(&window).into_iter().filter(|c| c.is_mapped() && c.has_css_class("app-card"));
+            cards.into_iter().find(|c| all::<gtk4::Label>(c).iter().any(|l| l.text() == "Zohara Terminal"))
+        };
+        if channel != "alpha" {
+            assert!(card().is_none(), "{channel} does not have the Terminal, so it is not offered");
+            return;
+        }
+        let card = card().expect("alpha has the Terminal");
+        assert_eq!(all::<gtk4::Image>(&card)[0].icon_name().as_deref(), Some("zohara-store-terminal"), "its icon shows before it is installed");
+        let button = all::<gtk4::Button>(&card).remove(0);
+        let press_until = |label: &str| {
+            button.emit_clicked();
+            for _ in 0..180 {
+                run_for(1000);
+                if button.label().as_deref() == Some(label) {
+                    return;
+                }
+            }
+            panic!("waited for {label}, the button says {:?}", button.label());
+        };
+        assert_eq!(button.label().as_deref(), Some("Get"));
+        press_until("Remove");
+        assert!(std::path::Path::new("/usr/bin/ut-gui").is_file());
+        picture("own-apps-terminal-installed");
+        press_until("Get");
+        assert!(!std::path::Path::new("/usr/bin/ut-gui").exists());
     }
 }

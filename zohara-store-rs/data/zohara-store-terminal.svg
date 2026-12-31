@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Zohara Terminal's icon, for its card before it is installed. The original is data/icons/scalable/apps/zohara-terminal.svg
+     in the zohara-terminal repository: copy it here again when that one changes. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect x="16" y="16" width="224" height="224" rx="56" fill="#33415a"/>
+  <g transform="translate(92 122) rotate(45)" fill="#e8ecf1">
+    <rect x="-61" y="-61" width="58" height="58" rx="8"/>
+    <rect x="3" y="-61" width="58" height="58" rx="8"/>
+    <rect x="3" y="3" width="58" height="58" rx="8"/>
+  </g>
+  <rect x="146" y="165" width="64" height="30" rx="8" fill="#5fd4d4"/>
+</svg>

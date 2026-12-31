@@ -8,6 +8,7 @@ on:
     paths:
       - 'zohara-store-rs/**'
       - 'scripts/store-extensions-test.sh'
+      - 'scripts/store-own-apps-test.sh'
       - '.github/workflows/test-store.yml'
   workflow_dispatch:
 
@@ -35,6 +36,11 @@ jobs:
       - name: The Extensions button on a screen
         if: ${{ !cancelled() }}
         run: bash scripts/store-extensions-test.sh pictures
+      - name: Zohara apps, with the packages of stable and of alpha
+        if: ${{ !cancelled() }}
+        run: |
+          bash scripts/store-own-apps-test.sh pictures stable
+          SCHEME=prefer-light bash scripts/store-own-apps-test.sh pictures alpha
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
