@@ -501,3 +501,10 @@ Also: loop devices need `mknod /dev/loop-control c 10 237` and `mknod /dev/loopN
   stale. Check `~/.local/share/applications/zohara-windows.desktop` before believing a double-click test.
 * A game launched by Proton runs for minutes after the launcher returns; check the **game's** environment in `/proc/<pid>/environ` and
   `/proc/<pid>/maps` (GE-Proton, dxvk, libMangoHud, libgamemode) to prove what applied, not just the launch line in the log.
+
+## Publishing many packages at once (2027-01-01)
+
+* Several `publish.yml` runs at the same time can overwrite each other's package list: the run says success, but the package is missing from
+  the channel. After a multi-package release, list the database (`tar tf zohara-alpha.db`) and publish any missing run again.
+* `zohara-terminal` has no `PACKAGES_DISPATCH_TOKEN`, so its "Publish to alpha" run warns and publishes nothing. Send it by hand:
+  `gh workflow run publish.yml --repo Zohaib8090/zohara-packages -f source_repo=Zohaib8090/zohara-terminal -f run_id=<run> -f channel=alpha`.
