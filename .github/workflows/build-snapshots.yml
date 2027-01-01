@@ -43,9 +43,9 @@ jobs:
         run: |
           chown -R builder:builder .
           cd zohara-snapshots
-          sudo -u builder makepkg --nodeps --nocheck
+          sudo -u builder env _PKGREL="$(date -u +%Y%m%d%H%M)" makepkg --nodeps --nocheck
           echo "package_file=$(ls *.pkg.tar.zst | head -1)" >> "$GITHUB_ENV"
-          echo "package_ver=$(sed -n 's/^pkgver=//p' PKGBUILD | head -1)" >> "$GITHUB_ENV"
+          echo "package_ver=$(cat VERSION)" >> "$GITHUB_ENV"
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4

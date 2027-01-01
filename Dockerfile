@@ -177,13 +177,13 @@ RUN --mount=type=cache,target=/home/builder/.cargo/registry,uid=1000,sharing=loc
     --mount=type=cache,target=/home/builder/.cargo/git,uid=1000,sharing=locked \
     STAMP="$(date -u +%Y%m%d%H%M)" && \
     cd /tmp/zohara-settings-rs && /home/builder/.cargo/bin/cargo build --release && \
-    _PKGVER="0.1.0.$STAMP" makepkg --nodeps --nocheck --skippgpcheck && \
+    _PKGVER="$(cat VERSION)" _PKGREL="$STAMP" makepkg --nodeps --nocheck --skippgpcheck && \
     mv /tmp/zohara-settings-rs/zohara-settings-[0-9]*.pkg.tar.zst /tmp/zohara-settings.pkg.tar.zst && \
     cd /tmp/zohara-welcome-rs && /home/builder/.cargo/bin/cargo build --release && \
-    _PKGVER="0.1.0.$STAMP" makepkg --nodeps --nocheck --skippgpcheck && \
+    _PKGVER="$(cat VERSION)" _PKGREL="$STAMP" makepkg --nodeps --nocheck --skippgpcheck && \
     mv /tmp/zohara-welcome-rs/zohara-welcome-[0-9]*.pkg.tar.zst /tmp/zohara-welcome.pkg.tar.zst && \
     cd /tmp/zohara-store-rs && /home/builder/.cargo/bin/cargo build --release && \
-    _PKGVER="0.1.0.$STAMP" PATH=/home/builder/.cargo/bin:$PATH makepkg --nodeps --nocheck --skippgpcheck && \
+    _PKGVER="$(cat VERSION)" _PKGREL="$STAMP" PATH=/home/builder/.cargo/bin:$PATH makepkg --nodeps --nocheck --skippgpcheck && \
     mv /tmp/zohara-store-rs/zohara-store-[0-9]*.pkg.tar.zst /tmp/zohara-store.pkg.tar.zst && \
     cd /tmp/zohara-keyring && _PKGVER="$STAMP" makepkg --nodeps --nocheck --skippgpcheck && \
     mv /tmp/zohara-keyring/zohara-keyring-[0-9]*.pkg.tar.zst /tmp/zohara-keyring.pkg.tar.zst

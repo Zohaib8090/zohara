@@ -1,8 +1,10 @@
 # Maintainer: Zohara OS Team <https://github.com/Zohaib8090/zohara>
 # Built by .github/workflows/build-welcome.yml and by the ISO's Dockerfile.
 pkgname=zohara-welcome
-pkgver=0.1.0
-pkgrel=1
+# Version: pkgver is the Zohara release in VERSION; pkgrel is the date and time of the build (UTC), so it shows as
+# 1.2.0-202701010600. Change VERSION only after that release has gone to stable.
+pkgver=${_PKGVER:-$(cat "$startdir/VERSION")}
+pkgrel=${_PKGREL:-1}
 pkgdesc="Zohara OS welcome app and migration tool (GTK4 + libadwaita)"
 arch=('x86_64')
 url="https://github.com/Zohaib8090/zohara"
@@ -16,16 +18,6 @@ optdepends=(
 options=(!lto !debug)
 source=()
 sha256sums=()
-
-pkgver() {
-  # CI and the ISO build pass _PKGVER (Cargo version + build time) so every
-  # build is newer than the last and pacman offers it as an update.
-  if [ -n "${_PKGVER:-}" ]; then
-    echo "$_PKGVER"
-  else
-    grep '^version' "$startdir/Cargo.toml" | head -1 | cut -d'"' -f2
-  fi
-}
 
 build() {
   cd "$startdir"

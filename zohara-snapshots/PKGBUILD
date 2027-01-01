@@ -1,10 +1,11 @@
 # Maintainer: Zohara OS Team <https://github.com/Zohaib8090/zohara>
 # System snapshots for Zohara (Btrfs + snapper): first-boot setup, restore and
-# housekeeping. Bump pkgrel to ship a change; installed systems then see it as
-# an update in Zohara Store.
+# housekeeping. Every build is newer than the last (date and time in pkgrel).
 pkgname=zohara-snapshots
-pkgver=1
-pkgrel=2
+# Version: pkgver is the Zohara release in VERSION; pkgrel is the date and time of the build (UTC), so it shows as
+# 1.2.0-202701010600. Change VERSION only after that release has gone to stable.
+pkgver=${_PKGVER:-$(cat "$startdir/VERSION")}
+pkgrel=${_PKGREL:-1}
 pkgdesc="System snapshots and one-click restore for Zohara OS (Btrfs, snapper)"
 arch=('any')
 url="https://github.com/Zohaib8090/zohara"

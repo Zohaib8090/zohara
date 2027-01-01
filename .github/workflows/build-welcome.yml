@@ -57,16 +57,14 @@ jobs:
       - name: Compute version
         id: version
         run: |
-          BASE=$(grep '^version' zohara-welcome/Cargo.toml | head -1 | cut -d'"' -f2)
-          [ -n "$BASE" ] || { echo "::error::Could not read version from Cargo.toml"; exit 1; }
-          # Cargo version + build time: always newer than the last build.
-          echo "version=$BASE.$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+          echo "version=$(cat zohara-welcome/VERSION)" >> "$GITHUB_OUTPUT"
+          echo "release=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
 
       - name: Run makepkg
         run: |
           chown -R builder:builder .
           cd zohara-welcome
-          sudo -u builder env _PKGVER="${{ steps.version.outputs.version }}" makepkg --nocheck --skippgpcheck
+          sudo -u builder env _PKGVER="${{ steps.version.outputs.version }}" _PKGREL="${{ steps.version.outputs.release }}" makepkg --nocheck --skippgpcheck
           PKG_FILE=$(ls *.pkg.tar.zst | head -1)
           echo "package_file=$PKG_FILE" >> "$GITHUB_ENV"
           echo "package_path=zohara-welcome/$PKG_FILE" >> "$GITHUB_ENV"
