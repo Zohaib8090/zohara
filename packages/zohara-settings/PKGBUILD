@@ -16,6 +16,7 @@ sha256sums=()
 
 build() {
   cd "$startdir/../../zohara-settings-rs"
+  export ZOHARA_VERSION="$pkgver-$pkgrel"
   cargo build --release --locked
 }
 

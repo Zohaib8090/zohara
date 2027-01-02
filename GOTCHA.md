@@ -508,3 +508,9 @@ Also: loop devices need `mknod /dev/loop-control c 10 237` and `mknod /dev/loopN
   the channel. After a multi-package release, list the database (`tar tf zohara-alpha.db`) and publish any missing run again.
 * `zohara-terminal` has no `PACKAGES_DISPATCH_TOKEN`, so its "Publish to alpha" run warns and publishes nothing. Send it by hand:
   `gh workflow run publish.yml --repo Zohaib8090/zohara-packages -f source_repo=Zohaib8090/zohara-terminal -f run_id=<run> -f channel=alpha`.
+
+* **Publishes to one channel are queued** (`concurrency` with `queue: max` in `zohara-packages`). Before that, a run that had
+  already checked its package could be overwritten by a slower one. Terminal is now polled by `poll-terminal.yml`, so it
+  needs no token. **Never use a pacman epoch** (`1:`) here: GitHub renames release files with `:` in the name.
+* **Zohara Agent's CI tests do not compile the desktop window** (`cargo test -p zo-core -p zo-cli`); only the release build
+  does. A red build publishes nothing and nobody is told: it stayed broken from 2026-12-20 to 2027-01-02.
